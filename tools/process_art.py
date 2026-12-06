@@ -30,6 +30,17 @@ PREV = os.path.join(ROOT, 'art', 'preview')
 _cache = {}
 GROW = {'grindz_obstacles': 3}
 MASKS = {}
+# sheets whose renders have soft drop shadows (darker copies of the background color)
+SHADOW = {'rider_bmx_woman_poses', 'rider_kid_cap_poses', 'rider_kid_pigtails_poses', 'rider_bmx_man_poses',
+          'rider_grandpa_poses', 'rider_grandma_poses', 'rider_cardigan_poses', 'rider_skate_woman_poses'}
+# extra per-image erase masks: f(rgb, xx, yy) -> True where pixels should go
+def _hammer_splash(im, xx, yy):
+    light = (im.mean(-1) > 150) & (im[..., 2] > im[..., 0] - 10)
+    return (yy > 600) | ((yy > 500) & light & ((xx < 455) | (xx > 530))) | ((yy > 555) & light)
+def _splash_only(im, xx, yy):
+    light = (im.mean(-1) > 150) | ((im[..., 2] > im[..., 0] + 25) & (im[..., 2] > 140))
+    return (yy < 470) | ~light | ((yy < 560) & (xx > 440) & (xx < 540))
+ERASE = {'hammer_leap': _hammer_splash, 'hammer_leap_splash': _splash_only}
 
 def key_image(name, t0=48, t1=110):
     """RGBA float array (0..1) with the chroma background removed."""
@@ -40,6 +51,13 @@ def key_image(name, t0=48, t1=110):
     bg = np.median(border, axis=0)
     d = np.sqrt(((im - bg) ** 2).sum(-1))
     a = np.clip((d - t0) / (t1 - t0), 0, 1)
+    if name in SHADOW:  # pixel ~ k * bg (a shadow on the backdrop) -> background
+        proj = (im * bg).sum(-1) / (bg * bg).sum()
+        res = np.sqrt(((im - proj[..., None] * bg) ** 2).sum(-1))
+        a = a * ~((res < 36) & (proj > 0.35) & (proj < 1.15))
+    if name in ERASE:
+        yy, xx = np.mgrid[0:h, 0:w]
+        a = a * ~ERASE[name](im, xx, yy)
     # only pixels connected to "solid" foreground survive: kill isolated noise
     solid = a > 0.5
     lab, n = ndimage.label(ndimage.binary_dilation(solid, iterations=2))
@@ -81,6 +99,18 @@ def items(name, n_expected, grow=None):
         print(f'WARNING {name}: found {len(boxes)} items, expected {n_expected}: {boxes}')
     return boxes
 
+def main_item(name):
+    """Largest connected item of an image (drops stray droplets etc.)."""
+    rgba, _ = key_image(name)
+    m = rgba[..., 3] > 0.3
+    lab, n = ndimage.label(ndimage.binary_dilation(m, iterations=6))
+    sizes = ndimage.sum(m, lab, range(1, n + 1))
+    k = 1 + int(np.argmax(sizes))
+    ys, xs = np.nonzero(m & (lab == k))
+    b = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1)
+    MASKS[(name,) + b] = lab == k
+    return b
+
 def bbox(name):
     rgba, _ = key_image(name)
     ys, xs = np.nonzero(rgba[..., 3] > 0.3)
@@ -118,6 +148,58 @@ class Spr:
         self.ax = (self.origin[0] - x0) * s
         self.ay = (self.origin[1] - y0) * s
         return self.tex
+
+class ProcSpr(Spr):
+    """Sprite drawn in code here instead of cut from a render."""
+    def __init__(self, cname, tex, ax, ay, ppu, atlas):
+        self.cname, self.tex0, self.ax0, self.ay0, self.ppu, self.atlas = cname, tex, ax, ay, ppu, atlas
+    def render(self):
+        self.tex, self.ax, self.ay = self.tex0, self.ax0, self.ay0
+        return self.tex
+
+def steel_band(w=128, h=16):
+    """Unisphere orbit-ring strip: dark outline, brushed steel with a highlight."""
+    a = np.zeros((h, w, 4), np.float32)
+    for y in range(h):
+        v = (y + 0.5) / h
+        if v < 0.14 or v > 0.86: c = (0.20, 0.22, 0.26)
+        else:
+            t = (v - 0.14) / 0.72
+            l = 0.62 + 0.33 * np.exp(-((t - 0.3) / 0.16) ** 2) - 0.22 * t
+            c = (l * 0.97, l * 0.99, l * 1.03)
+        a[y, :, :3] = np.clip(c, 0, 1); a[y, :, 3] = 1
+    return Image.fromarray((a * 255).astype(np.uint8), 'RGBA')
+
+def globe_map():
+    """512x256 equirectangular Unisphere texture: keyed steel continents + lattice grid, open ocean."""
+    rgba, _ = key_image('globe_map')
+    rgba = rgba.copy()
+    # drop the render's own thin grid lines (we draw a regular lattice below)
+    solid = ndimage.binary_opening(rgba[..., 3] > 0.5, iterations=3)
+    rgba[..., 3] *= ndimage.binary_dilation(solid, iterations=2)
+    pm = rgba.copy(); pm[..., :3] *= pm[..., 3:4]
+    im = Image.fromarray((pm * 255).astype(np.uint8), 'RGBA').resize((512, 256), Image.LANCZOS)
+    arr = np.asarray(im).astype(np.float32) / 255
+    al = arr[..., 3:4]
+    arr[..., :3] = np.where(al > 0.004, arr[..., :3] / np.maximum(al, 1e-3), 0)
+    # continents: brighten toward steel, darken outline by alpha edge
+    lum = arr[..., :3].mean(-1, keepdims=True)
+    arr[..., :3] = np.clip(0.25 + 0.75 * lum, 0, 1) * np.array([0.95, 0.97, 1.0])
+    yy, xx = np.mgrid[0:256, 0:512]
+    grid = np.zeros((256, 512), np.float32)
+    for k in range(18):  # meridians every 20 degrees
+        d = np.abs(((xx - k * 512 / 18 + 256) % 512) - 256)
+        grid = np.maximum(grid, np.clip(2.2 - d, 0, 1))
+    for k in range(1, 9):  # parallels every 20 degrees
+        d = np.abs(yy - k * 256 / 9)
+        grid = np.maximum(grid, np.clip(2.2 - d, 0, 1))
+    steel = np.array([0.55, 0.58, 0.63])
+    arr[..., :3] = arr[..., :3] * (1 - grid[..., None]) + steel * grid[..., None]
+    arr[..., 3] = np.maximum(arr[..., 3], grid)
+    arr[:3, :, 3] = 0; arr[-3:, :, 3] = 0  # poles: nothing to draw
+    out = Image.fromarray((np.clip(arr, 0, 1) * 255).astype(np.uint8), 'RGBA')
+    out.save(os.path.join(DATA, 'globe_map.png'), optimize=True)
+    return out
 
 def sheet(name, idx, n, cname, size, atlas, anchor=(0.5, 0.5), units=None):
     """Sheet item scaled so its larger side is `size` texture px; ppu chosen so the
@@ -180,6 +262,8 @@ f0 = hb[1]
 ups_f = 50.0 / (f0[3] - f0[1])
 S.append(Spr('SPR_FIN', 'hammer_fin', f0, ups_f, ((f0[0] + f0[2]) / 2, f0[1] + 0.82 * (f0[3] - f0[1])), 1.4, 'megajaw'))
 
+# painted head centers (source px) of the Grindz renders, used to keep the head weak point on the art
+GRINDZ_HEAD = {'grindz_body': (432, None), 'grindz_throw': (300, 268), 'grindz_launch': (472, 322)}
 # Grindz: figure local units, soles at y=0, head ~-62 (see boss_grindz.c)
 gb = bbox('grindz_body')
 ups_g = 75.0 / (gb[3] - gb[1])
@@ -198,6 +282,35 @@ RIDERS = [('rider_grandpa', 'SPR_R_GRANDPA'), ('rider_grandma', 'SPR_R_GRANDMA')
           ('rider_kid_cap', 'SPR_R_KID_CAP'), ('rider_kid_pigtails', 'SPR_R_KID_PIGTAILS')]
 for img, nm in RIDERS:
     S.append(whole(img, nm, 84.0, 1.5, 'grindz'))  # 84 units tall incl. ride, anchor bottom-center
+
+# ---- v0.5 animation frames (generated with the v0.4 renders as image references)
+S.append(Spr('SPR_KRAKEN_OPEN', 'kraken_open', bbox('kraken_open'), 240.0 / 705,
+             (512, bbox('kraken_open')[1] + 150 / (240.0 / 705)), 1.1, 'kraken'))
+# shark bite: same framing as shark_open (nose-relative origin, 280 units long)
+bb2 = bbox('shark_bite'); ups_bt = 280.0 / (bb2[2] - bb2[0])
+S.append(Spr('SPR_SHARK_BITE', 'shark_bite', bb2, ups_bt, (bb2[2] - 120 / ups_bt, (bb2[1] + bb2[3]) / 2 + 5 / ups_bt), 1.6, 'megajaw'))
+# thrash: curled body, same pixel scale as the straight shark, origin at the body center
+tb2 = main_item('shark_thrash')
+S.append(Spr('SPR_SHARK_THRASH', 'shark_thrash', tb2, ups, ((tb2[0] + tb2[2]) / 2, (tb2[1] + tb2[3]) / 2), 1.6, 'megajaw'))
+# hammerhead leap: bigger arched silhouette, 1 unit = same as SPR_HAMMER, origin at the body middle
+lb2 = main_item('hammer_leap'); ups_l = 112.0 / (lb2[2] - lb2[0])
+S.append(Spr('SPR_HAMMER_LEAP', 'hammer_leap', lb2, ups_l, ((lb2[0] + lb2[2]) / 2 + 6 / ups_l, (lb2[1] + lb2[3]) / 2), 1.3, 'megajaw'))
+# water splash cut from the same render (bottom of the leap), for breach/entry effects: radius units
+S.append(Spr('SPR_SPLASH', 'hammer_leap_splash', (330, 500, 690, 680), 2.0 / 360, (510, 660), 64, 'common'))
+S.append(ProcSpr('SPR_RING_BAND', steel_band(), 0, 8, 128, 'megajaw'))
+# Grindz throw / launch poses: same px scale as the body; origin placed so the painted head
+# lands on the head weak point (2, -62) used by boss_grindz.c
+for nm, img, head in (('SPR_GRINDZ_THROW', 'grindz_throw', GRINDZ_HEAD['grindz_throw']),
+                      ('SPR_GRINDZ_LAUNCH', 'grindz_launch', GRINDZ_HEAD['grindz_launch'])):
+    S.append(Spr(nm, img, main_item(img), ups_g, (head[0] - 2 / ups_g, head[1] + 62 / ups_g), 3.0, 'grindz'))
+# rider pose sheets: A push, B air, C wipeout; same px scale for all three, push pose 84 units tall
+POSES = ('PUSH', 'AIR', 'TUMBLE')
+for img, nm in RIDERS:
+    sh = img + '_poses'
+    its = items(sh, 3)
+    ups_r = 84.0 / (its[0][3] - its[0][1])
+    for k, b in enumerate(its[:3]):
+        S.append(Spr(nm.replace('SPR_R_', 'SPR_RP_') + '_' + POSES[k], sh, b, ups_r, ((b[0] + b[2]) / 2, b[3]), 1.5, 'grindz'))
 
 ATLAS_W = {'common': 1024, 'kraken': 512, 'megajaw': 1024, 'grindz': 1024}
 
@@ -234,8 +347,8 @@ def main():
         img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
         for s in ss: img.paste(s.tex, (s.px, s.py))
         img.save(os.path.join(DATA, f'atlas_{a}.png'), optimize=True)
-        total += W * H * 4
-        print(f'atlas_{a}.png {W}x{H} ({W * H * 4 / 1048576:.2f} MB as RGBA8)')
+        total += W * H * 2
+        print(f'atlas_{a}.png {W}x{H} ({W * H * 2 / 1048576:.2f} MB as RGB5A3)')
         prev = Image.new('RGBA', (W, H), (60, 60, 70, 255)); prev.alpha_composite(img); prev.save(os.path.join(PREV, f'atlas_{a}.png'))
     header.append('')
     header.append('typedef struct { unsigned char atlas; short x, y, w, h; float ax, ay, ppu; } SpriteDef;')
@@ -249,9 +362,12 @@ def main():
     open(os.path.join(ROOT, 'source', 'art_gen.h'), 'w').write('\n'.join(header) + '\n')
 
     # backgrounds: 640x480 JPEG, with a vertical shift so painted features line up with gameplay
+    gm = globe_map(); gm.save(os.path.join(PREV, 'globe_map.png'))
+    print('globe_map.png 512x256')
     BG = {'bg_kraken': 0, 'bg_megajaw': 23, 'bg_grindz': -22}
+    BG_SRC = {'bg_megajaw': 'bg_megajaw_noglobe'}  # v0.5: the globe is drawn (and spun) in code
     for name, dy in BG.items():
-        im = Image.open(os.path.join(SRC, name + '.jpg')).convert('RGB').resize((640, 480), Image.LANCZOS)
+        im = Image.open(os.path.join(SRC, BG_SRC.get(name, name) + '.jpg')).convert('RGB').resize((640, 480), Image.LANCZOS)
         out = Image.new('RGB', (640, 480))
         out.paste(im, (0, dy))
         if dy > 0:   # stretch the top rows into the gap
@@ -259,7 +375,7 @@ def main():
         elif dy < 0: # repeat the bottom rows
             out.paste(im.crop((0, 480 + dy, 640, 480)), (0, 480 + dy))
         out.save(os.path.join(DATA, name + '.jpg'), quality=88)
-        total += 640 * 480 * 4
+        total += 640 * 480 * 2
         print(f'{name}.jpg 640x480 shift {dy}')
     print(f'total texture memory if everything were loaded: {total / 1048576:.1f} MB')
 

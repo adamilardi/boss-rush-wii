@@ -29,6 +29,10 @@ typedef struct {
     float gx, gy;          /* lerp goal / strike target */
     int hp, hp_max;
     float hurt;
+    /* animation only (never read by gameplay) */
+    float vx, vy;          /* smoothed tip velocity -> drag / follow-through */
+    float hx[3], hy[3];    /* recent tip positions for the slam smear */
+    float squash;          /* tip squash after an impact */
 } Tentacle;
 
 typedef struct {
@@ -44,6 +48,7 @@ static struct {
     float roar;
     float attack_timer, ink_timer, mouth;
     float lightning;
+    float squash, lean;    /* body squash-and-stretch / anticipation lean (animation only) */
     Eye eye[2];
     Tentacle ten[NUM_TENT];
 } K;
@@ -80,7 +85,7 @@ static void kraken_init(Game *g) {
     art_load_boss(ART_BOSS_KRAKEN);
     K.t = 0; K.rise = 0; K.sink = 0; K.phase = 1; K.roar = 0;
     K.attack_timer = 2.5f; K.ink_timer = 4.0f; K.mouth = 0; K.lightning = 0;
-    K.x = 320; K.y = 215;
+    K.x = 320; K.y = 215; K.squash = 0; K.lean = 0;
     for (int e = 0; e < 2; e++) {
         K.eye[e] = (Eye){e ? 50 : -50, 28, 14, 14, 0, 0};
     }
@@ -89,7 +94,8 @@ static void kraken_init(Game *g) {
         t->bx = BASE_X[i]; t->by = WATER_Y + 18; t->side = BASE_X[i] < 320 ? -1 : 1;
         t->tx = t->bx; t->ty = t->by + 40;
         t->hp = t->hp_max = TIP_HP[1];
-        t->hurt = 0;
+        t->hurt = 0; t->vx = t->vy = 0; t->squash = 0;
+        for (int k = 0; k < 3; k++) { t->hx[k] = t->tx; t->hy[k] = t->ty; }
         float ix, iy;
         idle_pos(i, &ix, &iy);
         tent_goal(t, T_RISE, 1.2f + i * 0.25f, ix, iy);
@@ -121,11 +127,36 @@ static void tentacle_blocked(Game *g, int i, int player) {
     int attacking = (t->state == T_WINDUP || t->state == T_STRIKE);
     game_damage_boss(g, player, attacking ? 15 : 10, t->tx, t->ty);
     game_popup(g, t->tx, t->ty - 30, 0x60FF60FF, attacking ? "BLOCKED!" : "SNAP!");
-    game_particles(g, t->tx, t->ty, 30, 0xC8FF50FF, 280, 6, 250);
+    game_particles(g, t->tx, t->ty, 18, 0xC8FF50FF, 280, 6, 250);
+    game_particles_k(g, t->tx, t->ty, 12, 0xF0FFB0FF, 420, 4, 200, PK_STREAK);
+    game_spark(g, t->tx, t->ty, 54);
+    game_hitstop(g, attacking ? 0.09f : 0.06f);
+    game_rumble(g, player, 0.15f);
+    K.squash = -0.6f; /* the whole kraken flinches */
     tent_goal(t, T_RETREAT, 0.7f, t->bx, t->by + 60);
 }
 
+static void anim_tentacle(Tentacle *t, float ox, float oy, float dt) {
+    /* smoothed velocity drives drag on the body; history drives the smear */
+    if (dt > 0) {
+        t->vx = lerpf(t->vx, (t->tx - ox) / dt, clampf(dt * 10, 0, 1));
+        t->vy = lerpf(t->vy, (t->ty - oy) / dt, clampf(dt * 10, 0, 1));
+    }
+    t->hx[2] = t->hx[1]; t->hy[2] = t->hy[1];
+    t->hx[1] = t->hx[0]; t->hy[1] = t->hy[0];
+    t->hx[0] = ox; t->hy[0] = oy;
+    if (t->squash > 0) t->squash -= dt * 5;
+}
+
+static void update_tentacle_logic(Game *g, int i, float dt);
 static void update_tentacle(Game *g, int i, float dt) {
+    Tentacle *t = &K.ten[i];
+    float ox = t->tx, oy = t->ty;
+    update_tentacle_logic(g, i, dt);
+    anim_tentacle(t, ox, oy, dt);
+}
+
+static void update_tentacle_logic(Game *g, int i, float dt) {
     Tentacle *t = &K.ten[i];
     t->t += dt;
     if (t->hurt > 0) t->hurt -= dt;
@@ -178,8 +209,12 @@ static void update_tentacle(Game *g, int i, float dt) {
         if (u >= 1) {
             int dmg = t->kind == ATK_SLAM ? DMG_SLAM : DMG_SWEEP;
             game_damage_team(g, dmg, clampf(t->tx, 60, 580), t->ty);
-            game_particles(g, clampf(t->tx, 20, 620), t->ty + 10, 30, 0xBFE8FFFF, 320, 6, 500);
+            game_particles(g, clampf(t->tx, 20, 620), t->ty + 10, 16, 0xBFE8FFFF, 320, 6, 500);
+            game_spray(g, clampf(t->tx, 20, 620), t->ty + 10, 22, WHITE, 520, 60, PK_DROP);
+            game_fx(g, SPR_SPLASH, clampf(t->tx, 40, 600), t->ty + 30, t->kind == ATK_SLAM ? 120 : 90, 0.5f);
             game_shake(g, t->kind == ATK_SLAM ? 16 : 12);
+            game_hitstop(g, 0.05f);
+            t->squash = 1; K.squash = 0.7f;
             tent_goal(t, T_RECOVER, 1.1f, clampf(t->tx, 40, 600), t->ty);
             t->tx = t->gx; t->ty = t->gy;
         }
@@ -219,6 +254,12 @@ static void kraken_update(Game *g, float dt) {
         K.sink += dt * 0.3f;
         if (rand() % 3 == 0) game_particles(g, K.x + frand(-120, 120), WATER_Y + frand(-10, 20), 2, 0xDFF4FFFF, 120, 5, -120);
     }
+    /* squash recovers with a springy overshoot; lean follows attack wind-ups */
+    K.squash = lerpf(K.squash, 0, clampf(dt * 7, 0, 1));
+    float lean_goal = 0;
+    for (int i = 0; i < NUM_TENT; i++)
+        if (K.ten[i].state == T_WINDUP) lean_goal += K.ten[i].side * 0.05f * ease(K.ten[i].t / (K.ten[i].dur * 0.6f));
+    K.lean = lerpf(K.lean, lean_goal, clampf(dt * 5, 0, 1));
     float rise_off = (1 - ease(K.rise)) * 280 + K.sink * 300;
     K.y = 215 + rise_off + sinf(K.t * 1.3f) * 6;
     for (int i = 0; i < NUM_TENT; i++) update_tentacle(g, i, dt);
@@ -230,6 +271,8 @@ static void kraken_update(Game *g, float dt) {
         K.phase = phase;
         K.roar = 1.6f;
         game_shake(g, 14);
+        game_hitstop(g, 0.1f);
+        game_rumble(g, -1, 0.35f);
         game_banner(g, phase == 2 ? "THE KRAKEN IS ENRAGED!" : "LAST STAND!", 2.2f);
         K.lightning = 0.4f;
         for (int e = 0; e < 2; e++) K.eye[e].hp_max = 14 + phase * 3;
@@ -254,6 +297,8 @@ static void kraken_update(Game *g, float dt) {
     K.ink_timer -= dt;
     if (K.ink_timer <= 0) {
         K.mouth = 0.6f;
+        K.squash = 0.5f; /* spit recoil */
+        game_particles_k(g, K.x, K.y + 92, 10, 0x4A1A6AFF, 260, 5, 300, PK_STREAK);
         int n = INK_VOLLEY[K.phase] + (num_players(g) >= 3 ? 1 : 0);
         for (int k = 0; k < n; k++) {
             float tx = n == 1 ? frand(120, 520) : 90 + (460.0f / (n - 1)) * k + frand(-30, 30);
@@ -283,13 +328,15 @@ static void draw_eye(Game *g, int e) {
     Eye *ey = &K.eye[e];
     float ex = K.x + ey->dx, ey_ = K.y + ey->dy;
     float dir = e ? -1 : 1;
-    if (ey->closed > 0) {
-        spr(SPR_EYE_SHUT, ex, ey_, EYE_R + 5, dir, 0, kraken_tint(g));
+    if (ey->closed > 0 || g->boss_dead) {
+        float squeeze = ey->closed > 3.6f ? 1.25f - (4.0f - ey->closed) * 0.6f : 1; /* pops shut */
+        spr_xy(SPR_EYE_SHUT, ex, ey_, (EYE_R + 5) * dir * squeeze, (EYE_R + 5) / squeeze, 0, kraken_tint(g));
         return;
     }
     float pulse = 0.5f + 0.5f * sinf(K.t * 6 + e);
     ring(ex, ey_, EYE_R + 9 + pulse * 3, col_alpha(0xFFE040FF, 0.35f + pulse * 0.4f), 3);
-    spr(SPR_EYE_WHITE, ex, ey_, EYE_R + 3, dir, 0, ey->hurt > 0 ? 0xFF9090FF : (K.phase >= 2 ? 0xFFE0C0FF : WHITE));
+    float pop = 1 + (ey->hurt > 0 ? ey->hurt * 1.2f : 0);  /* hit: eye bulges then settles */
+    spr(SPR_EYE_WHITE, ex, ey_, (EYE_R + 3) * pop, dir, 0, ey->hurt > 0 ? 0xFF9090FF : (K.phase >= 2 ? 0xFFE0C0FF : WHITE));
     float px = ex, py = ey_ + 40;
     game_nearest_player(g, ex, ey_, &px, &py);
     float dx = px - ex, dy = py - ey_, d = sqrtf(dx * dx + dy * dy) + 0.01f;
@@ -304,19 +351,28 @@ static void draw_eye(Game *g, int e) {
         rect(ex - 21 + k * 3, ey_ + EYE_R + 8, 5, 4, k < ey->hp ? 0xFFE040FF : 0x00000080);
 }
 
+/* Body scale: idle breathing + anticipation puff before an ink spit + squash
+ * (positive = squashed flat, negative = stretched tall / flinch). */
+static void body_scale(float *sx, float *sy) {
+    float breathe = 0.018f * sinf(K.t * 2.2f);
+    float puff = K.ink_timer < 0.5f && K.ink_timer > 0 && K.roar <= 0 ? 0.05f * ease((0.5f - K.ink_timer) / 0.5f) : 0;
+    float sq = K.squash;
+    *sx = 1 + breathe * 0.6f + puff + sq * 0.07f;
+    *sy = 1 - breathe + puff * 0.6f - sq * 0.08f + (K.roar > 0 ? 0.04f : 0);
+}
+
 static void kraken_draw_boss(Game *g) {
     float x = K.x, y = K.y;
-    spr(SPR_KRAKEN_BODY, x, y, 1, 1, 0, kraken_tint(g));
-    if (g->boss_hit_flash > 0) spr_sil(SPR_KRAKEN_BODY, x, y, 1, 1, 0, 0xFFFFFF70);
-    if (K.roar > 0) spr_sil(SPR_KRAKEN_BODY, x, y, 1, 1, 0, col_alpha(0xFF2020FF, 0.25f + 0.25f * sinf(K.t * 30)));
+    float sx, sy;
+    body_scale(&sx, &sy);
+    int open = K.mouth > 0.08f || K.roar > 0 || (K.ink_timer < 0.22f && K.ink_timer > 0) || g->boss_dead;
+    int id = open ? SPR_KRAKEN_OPEN : SPR_KRAKEN_BODY;
+    float ang = K.lean + (g->boss_dead ? 0.12f * K.sink : 0);
+    spr_xy(id, x, y, sx, sy, ang, kraken_tint(g));
+    if (g->boss_hit_flash > 0) spr_sil_xy(id, x, y, sx, sy, ang, 0xFFFFFF70);
+    if (K.roar > 0) spr_sil_xy(id, x, y, sx, sy, ang, col_alpha(0xFF2020FF, 0.25f + 0.25f * sinf(K.t * 30)));
     draw_eye(g, 0);
     draw_eye(g, 1);
-    /* open beak: dark mouth showing under the painted beak */
-    float open = K.mouth > 0 ? 14 * sinf(clampf(K.mouth / 0.6f, 0, 1) * M_PI) : 0;
-    if (open > 1) {
-        ellipse(x, y + 103 + open * 0.4f, 8 + open * 0.9f, 3 + open * 0.6f, 0x200010FF);
-        ellipse(x, y + 101 + open * 0.3f, 5 + open * 0.5f, 1.5f + open * 0.3f, 0xA02040FF);
-    }
 }
 
 static void tentacle_point(Tentacle *t, int i, float u, float *x, float *y) {
@@ -355,8 +411,21 @@ static void draw_tentacle(Game *g, int i) {
     int attacking = t->state == T_WINDUP || t->state == T_STRIKE;
     const int N = 18;
     float px[N + 1], py[N + 1];
-    for (int s = 0; s <= N; s++) tentacle_point(t, i, s / (float)N, &px[s], &py[s]);
+    /* follow-through: the body lags behind the tip (drag against the tip's
+     * velocity, strongest mid-length) plus a travelling secondary wave */
+    float dvx = clampf(-t->vx * 0.06f, -60, 60), dvy = clampf(-t->vy * 0.05f, -50, 50);
+    for (int s = 0; s <= N; s++) {
+        float u = s / (float)N, mid = 4 * u * (1 - u);
+        tentacle_point(t, i, u, &px[s], &py[s]);
+        float w = sinf(K.t * 3.2f - u * 5 + i * 1.7f) * 7 * mid;
+        px[s] += dvx * mid * mid + w * t->side; py[s] += dvy * mid * mid + w * 0.4f;
+    }
     float hw = 34;
+    if (t->state == T_STRIKE && t->kind == ATK_SLAM) /* smear: ghost tips along the swing */
+        for (int k = 2; k >= 0; k--) {
+            thick_line(t->hx[k], t->hy[k], k ? t->hx[k - 1] : t->tx, k ? t->hy[k - 1] : t->ty, 30 - k * 6, col_alpha(0xB040E0FF, 0.5f - k * 0.13f));
+            disc(t->hx[k], t->hy[k], 18 - k * 4, col_alpha(0xC8FF50FF, 0.35f - k * 0.1f));
+        }
     spr_ribbon(SPR_TENTACLE, px, py, N + 1, hw, kraken_tint(g), 0);
     if (t->state == T_WINDUP) spr_ribbon(SPR_TENTACLE, px, py, N + 1, hw, col_alpha(0xFF2020FF, 0.3f + 0.3f * sinf(K.t * 25)), 1);
     if (t->hurt > 0) spr_ribbon(SPR_TENTACLE, px, py, N + 1, hw, 0xFFFFFFA0, 1);
@@ -366,7 +435,9 @@ static void draw_tentacle(Game *g, int i) {
         float pulse = 0.5f + 0.5f * sinf(K.t * 8 + i);
         u32 tipc = t->state == T_RECOVER ? 0xFFFF60FF : 0xC8FF50FF;
         disc(t->tx, t->ty, TIP_R + 6 + pulse * 4, col_alpha(tipc, 0.3f));
-        spr(SPR_TIP, t->tx, t->ty, TIP_R + 2, 1, K.t * 2 + i, t->state == T_RECOVER ? 0xFFFF80FF : WHITE);
+        float sq = t->squash > 0 ? t->squash : 0, wind = t->state == T_WINDUP ? 0.12f * sinf(K.t * 18) : 0;
+        spr_xy(SPR_TIP, t->tx, t->ty, (TIP_R + 2) * (1 + 0.45f * sq + wind), (TIP_R + 2) * (1 - 0.35f * sq - wind), K.t * 2 + i,
+               t->state == T_RECOVER ? 0xFFFF80FF : WHITE);
         if (attacking || t->hp < t->hp_max) /* tip HP */
             bar(t->tx - 22, t->ty - TIP_R - 14, 44, 5, t->hp / (float)t->hp_max, 0x80FF60FF, 0x400000FF);
         if (t->state == T_RECOVER) text_c(t->tx, t->ty - 50, 0.6f, 0xFFFF60FF, "WEAK!");
@@ -423,8 +494,13 @@ static int kraken_shoot(Game *g, int player, float x, float y, float r, int powe
                 ey->closed = K.phase >= 3 ? 3.0f : 4.0f;
                 game_damage_boss(g, player, 10, ex, eyy - 20);
                 game_popup(g, ex, eyy - 50, 0xFFE040FF, "OUCH!");
-                game_particles(g, ex, eyy, 24, 0xFFFFFFFF, 220, 5, 200);
+                game_particles(g, ex, eyy, 16, 0xFFFFFFFF, 220, 5, 200);
+                game_particles_k(g, ex, eyy, 10, 0xFFE040FF, 380, 4, 150, PK_STREAK);
+                game_spark(g, ex, eyy, 60);
                 game_shake(g, 6);
+                game_hitstop(g, 0.1f);
+                game_rumble(g, player, 0.2f);
+                K.squash = -0.8f;
             }
             result = HIT_WEAK;
             if (r < 20) return result;

@@ -9,7 +9,7 @@
 #define MAX_PARTS 300
 #define MAX_POPUPS 32
 #define MAX_SPLATS 8
-#define MAX_SPARKS 12
+#define MAX_SPARKS 20
 #define TEAM_HP_MAX 100
 
 typedef struct Game Game;
@@ -80,9 +80,11 @@ struct Proj {
     int kind;               /* 0 = default blob; >0 = boss-drawn (BossDef.draw_proj) */
 };
 
+enum { PK_DISC = 0, PK_STREAK, PK_DROP, PK_STAR };  /* particle looks */
 typedef struct {
     float x, y, vx, vy, life, max_life, size, grav;
     u32 color;
+    int kind;
 } Particle;
 
 typedef struct {
@@ -96,7 +98,7 @@ typedef struct {
     u32 color;              /* 0 = default dark ink */
 } Splat;
 
-typedef struct { float x, y, t, size, ang; } Spark;  /* hit flash sprite */
+typedef struct { float x, y, t, size, ang, life; int id; } Spark;  /* short-lived effect sprite (hit spark, splash) */
 
 typedef enum { ST_TITLE, ST_INTRO, ST_FIGHT, ST_DEFEAT, ST_WIN, ST_GAMEOVER } State;
 
@@ -119,6 +121,9 @@ struct Game {
     int team_hp;
     float team_flash, shake;
     int paused;
+    float hitstop;         /* > 0: the fight is frozen for a few frames (impact) */
+    float hitstop_cd;      /* min gap between freezes */
+    float heal_flash;      /* BOSS RUSH heal-up between bosses */
 
     Proj proj[MAX_PROJ];
     Particle parts[MAX_PARTS];
@@ -144,6 +149,15 @@ void game_popup(Game *g, float x, float y, u32 color, const char *msg);
 void game_banner(Game *g, const char *msg, float secs);
 void game_shake(Game *g, float amount);
 void game_spark(Game *g, float x, float y, float size);  /* hit-spark sprite */
+void game_fx(Game *g, int sprite, float x, float y, float size, float life);  /* one-shot effect sprite */
+/* particles with a look: PK_STREAK motion-stretched, PK_DROP water drops, PK_STAR spark stars */
+void game_particles_k(Game *g, float x, float y, int n, u32 color, float speed, float size, float grav, int kind);
+/* upward spray (water/dust): n drops in a fan around straight up */
+void game_spray(Game *g, float x, float y, int n, u32 color, float speed, float spread, int kind);
+/* Freeze the whole fight for `secs` (hit-stop). Every gameplay timer stops with
+ * it, so no attack gets shorter; capped, and at most one freeze per 0.3 s. */
+void game_hitstop(Game *g, float secs);
+void game_rumble(Game *g, int player, float secs);   /* player < 0: everyone */
 /* nearest joined crosshair to a point (for eyes that track players) */
 int game_nearest_player(Game *g, float x, float y, float *px, float *py);
 

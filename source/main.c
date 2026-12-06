@@ -51,6 +51,7 @@ static void start_boss(Game *g, int idx) {
         p->charge = 0;
     }
     game_banner(g, g->boss->name, 3.0f); /* a boss's init() may replace this */
+    game_rumble(g, -1, 0.3f);             /* the boss arrives */
     g->boss->init(g);
     g->state = ST_INTRO;
     g->state_t = 0;
@@ -96,6 +97,7 @@ static void win_continue(Game *g) {
     if (next >= 0) {
         g->team_hp = g->team_hp + 30 > TEAM_HP_MAX ? TEAM_HP_MAX : g->team_hp + 30;
         start_boss(g, next);
+        g->heal_flash = 1.6f;
     } else go_title(g);
 }
 
@@ -229,7 +231,28 @@ static void update_rumble(Game *g, float dt) {
 
 /* ------------------------------------------------------------------ update */
 
+/* Hit-stop: the fight holds still for a few frames. Crosshairs keep moving and
+ * A presses are remembered (fired on the first live frame), but every gameplay
+ * timer - attacks, projectiles, cooldowns, charge - is paused, so a freeze
+ * never eats reaction time or hands out free damage. */
+static int buffered_a[MAX_PLAYERS];
+static void update_frozen(Game *g, Pad pads[MAX_PLAYERS], float dt) {
+    g->hitstop -= dt;
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        Pad *pad = &pads[i];
+        Player *p = &g->pl[i];
+        if (pad->down & WPAD_BUTTON_HOME) want_exit = 1;
+        if (!pad->connected || !p->joined) continue;
+        if (pad->down & WPAD_BUTTON_A) buffered_a[i] = 1;
+        if (pad->ir_valid) { p->x = clampf(pad->ir_x, 0, SCREEN_W); p->y = clampf(pad->ir_y, 0, SCREEN_H); p->ir_valid = 1; }
+    }
+    g->shake *= powf(0.02f, dt);
+}
+
 static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
+    if (g->hitstop > 0 && !g->paused && g->state != ST_TITLE) { update_frozen(g, pads, dt); return; }
+    for (int i = 0; i < MAX_PLAYERS; i++)
+        if (buffered_a[i]) { pads[i].down |= WPAD_BUTTON_A; buffered_a[i] = 0; }
     g->time += dt;
     g->state_t += dt;
     handle_players(g, pads, dt);
@@ -307,19 +330,31 @@ static void draw_crosshair(Game *g, int i) {
     if (!p->ir_valid) text(x + 14, y + 28, 0.45f, c, "POINT AT TV");
 }
 
+/* HP bars ease down: the lost chunk lingers in a light color, then drains */
+static float shown_boss = 1, shown_team = 1;
 static void draw_hud(Game *g) {
     /* boss bar */
     float f = boss_hp_frac(g);
+    float tf = g->team_hp / (float)TEAM_HP_MAX;
+    if (g->state == ST_INTRO) { shown_boss = f; shown_team = tf; }
+    shown_boss = f > shown_boss ? f : lerpf(shown_boss, f, 0.06f);
+    shown_team = tf > shown_team ? tf : lerpf(shown_team, tf, 0.05f);
     text(20, 8, 0.7f, WHITE, "%s", g->boss->name);
     u32 bc = f > 0.6f ? 0xC040C0FF : (f > 0.25f ? 0xE06030FF : 0xFF2020FF);
-    bar(20, 34, 600, 14, f, g->boss_hit_flash > 0 ? WHITE : bc, 0x300818FF);
+    bar(20, 34, 600, 14, shown_boss, 0xFFE8B0FF, 0x300818FF);
+    if (f > 0) { rect(20, 34, 600 * f, 14, g->boss_hit_flash > 0 ? WHITE : bc); rect(20, 34, 600 * f, 14 / 3.0f, col_alpha(WHITE, 0.25f)); }
     rect(20 + 600 * 0.6f, 32, 2, 18, 0xFFFFFFA0);
     rect(20 + 600 * 0.25f, 32, 2, 18, 0xFFFFFFA0);
     /* team HP */
-    float tf = g->team_hp / (float)TEAM_HP_MAX;
     u32 tc = tf > 0.5f ? 0x50E060FF : (tf > 0.25f ? 0xF0C030FF : 0xFF3030FF);
     text(20, 446, 0.6f, WHITE, "TEAM");
-    bar(82, 452, 200, 14, tf, tc, 0x202020FF);
+    bar(82, 452, 200, 14, shown_team, 0xFF8080FF, 0x202020FF);
+    if (tf > 0.001f) { rect(82, 452, 200 * tf, 14, tc); rect(82, 452, 200 * tf, 14 / 3.0f, col_alpha(WHITE, 0.25f)); }
+    if (g->heal_flash > 0) { /* BOSS RUSH heal between bosses */
+        float a = clampf(g->heal_flash, 0, 1);
+        rect_outline(78, 448, 208, 22, col_alpha(0x60FF80FF, a * (0.6f + 0.4f * sinf(g->time * 18))), 3);
+        text(150, 420 - (1.6f - g->heal_flash) * 20, 0.7f, col_alpha(0x60FF80FF, a), "+30 HP");
+    }
     text(290, 446, 0.6f, WHITE, "%d", g->team_hp);
     int k = 0;
     for (int i = 0; i < MAX_PLAYERS; i++) {

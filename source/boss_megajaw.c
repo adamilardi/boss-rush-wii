@@ -24,9 +24,10 @@
 #define POOL_Y 392.0f
 #define POOL_RX 292.0f
 #define POOL_RY 44.0f
-#define GLOBE_X 320.0f
-#define GLOBE_Y 188.0f
-#define GLOBE_R 92.0f
+/* the spinning Unisphere sits on the painted pedestal in bg_megajaw */
+#define GLOBE_X 331.0f
+#define GLOBE_Y 190.0f
+#define GLOBE_R 136.0f
 #define MAX_HAMMER 6
 #define MAX_GEYSER 3
 #define BITE_SNAP 0.15f
@@ -57,6 +58,8 @@ static struct {
     int bite_dmg, bite_need, bite_done;
     float ham_timer, gey_timer, wild;
     float soak[MAX_PLAYERS];
+    /* animation only */
+    float globe_rot, hx[3], hy[3], ha[3], squash, fin_sink;
     Hammer ham[MAX_HAMMER];
     Geyser gey[MAX_GEYSER];
 } J;
@@ -121,6 +124,8 @@ static void megajaw_init(Game *g) {
     J.open = 0; J.hurt = 0; J.weak = 0; J.scale = 1; J.dir = 1;
     J.bx = 320; J.by = POOL_Y + 200; J.cs = 1; J.sn = 0;
     J.bite_done = 0;
+    J.globe_rot = 0; J.squash = 0; J.fin_sink = 0;
+    for (int k = 0; k < 3; k++) { J.hx[k] = J.bx; J.hy[k] = J.by; J.ha[k] = 0; }
     game_banner(g, "MEGAJAW: FOUNTAIN FURY", 3.0f);
 }
 
@@ -169,8 +174,9 @@ static void begin_attack(Game *g) {
 }
 
 static void splash(Game *g, float x, float y, int n) {
-    game_particles(g, x, y, n, 0xE8F8FFFF, 300, 6, 520);
-    game_particles(g, x, y, n / 2, 0x7FD6F0FF, 220, 5, 420);
+    game_particles(g, x, y, n / 2, 0xE8F8FFFF, 300, 6, 520);
+    game_spray(g, x, y, n, WHITE, 420 + n * 6, 40, PK_DROP);
+    game_fx(g, SPR_SPLASH, x, y + 8, 40 + n * 2.2f, 0.45f);
 }
 
 /* ----------------------------------------------------------------- update */
@@ -297,7 +303,20 @@ static void update_pose_breach(Game *g, float dt) {
     if (rand() % 2 == 0) game_particles(g, J.bx, J.by + 10, 1, 0xFFFFFFC0, 70, 3, 400);
 }
 
+static void megajaw_update_logic(Game *g, float dt);
 static void megajaw_update(Game *g, float dt) {
+    float ox = J.bx, oy = J.by, oa = atan2f(J.sn, J.cs);
+    megajaw_update_logic(g, dt);
+    /* animation only: globe spin (eases faster with the frenzy), breach trail, squash recovery */
+    J.globe_rot += dt * (0.22f + 0.12f * J.phase + 0.25f * J.wild);
+    J.hx[2] = J.hx[1]; J.hy[2] = J.hy[1]; J.ha[2] = J.ha[1];
+    J.hx[1] = J.hx[0]; J.hy[1] = J.hy[0]; J.ha[1] = J.ha[0];
+    J.hx[0] = ox; J.hy[0] = oy; J.ha[0] = oa;
+    J.squash = lerpf(J.squash, 0, clampf(dt * 6, 0, 1));
+    J.fin_sink = lerpf(J.fin_sink, J.state == S_TELE ? 1.0f : 0.0f, clampf(dt * 4, 0, 1));
+}
+
+static void megajaw_update_logic(Game *g, float dt) {
     J.t += dt;
     if (J.hurt > 0) J.hurt -= dt;
     if (J.roar > 0) J.roar -= dt;
@@ -325,6 +344,8 @@ static void megajaw_update(Game *g, float dt) {
             J.phase = phase;
             J.roar = 1.5f;
             game_shake(g, 12);
+            game_hitstop(g, 0.1f);
+            game_rumble(g, -1, 0.35f);
             game_banner(g, phase == 2 ? "FRENZY!" : "FEEDING FRENZY!", 2.2f);
         }
     }
@@ -352,6 +373,7 @@ static void megajaw_update(Game *g, float dt) {
             J.bx = J.x0; J.by = POOL_Y + 50;
             splash(g, J.x0, POOL_Y, 30);
             game_shake(g, 5);
+            J.squash = -1; /* bursts out stretched */
             update_pose_breach(g, dt);
         }
         break;
@@ -361,6 +383,7 @@ static void megajaw_update(Game *g, float dt) {
         if (J.st >= J.dur) {
             splash(g, J.x1, POOL_Y, 36);
             game_shake(g, 7);
+            J.squash = 1;
             J.fin_x = J.x1; J.fin_y = POOL_Y + 8;
             J.weak = 0; J.open = 0;
             set_state(S_CIRCLE, 0);
@@ -387,6 +410,9 @@ static void megajaw_update(Game *g, float dt) {
             game_popup(g, J.bite_x, J.bite_y - 70, 0x60FF60FF, "STOPPED!");
             splash(g, J.bite_x, J.bite_y, 30);
             game_shake(g, 8);
+            game_hitstop(g, 0.1f);
+            game_rumble(g, -1, 0.2f);
+            J.squash = 1;
             J.weak = 0;
             set_state(S_RECOIL, 0.9f);
             J.atk_timer = 1.8f;
@@ -394,6 +420,7 @@ static void megajaw_update(Game *g, float dt) {
             game_damage_team(g, DMG_BITE, J.bite_x, J.bite_y);
             game_popup(g, J.bite_x, J.bite_y - 60, 0xFF6060FF, "CHOMP!");
             game_shake(g, 18);
+            game_hitstop(g, 0.08f);
             splash(g, J.bite_x, J.bite_y, 30);
             J.weak = 0; J.open = 0;
             set_state(S_RECOIL, 1.0f);
@@ -418,12 +445,33 @@ static void megajaw_update(Game *g, float dt) {
 
 /* ------------------------------------------------------------------- draw */
 
+/* Frames: closed / open / bite (jaws at full gape) / thrash (curled, after a
+ * stopped bite and when beaten). The tail wiggles by mesh bending (cutout-style),
+ * faster when wild; breaches stretch out of the water and squash on re-entry. */
 static void draw_shark(Game *g) {
     Pose p = shark_pose();
     float ang = atan2f(p.s, p.c);
-    int id = J.open > 0.3f ? SPR_SHARK_OPEN : SPR_SHARK;
-    spr(id, p.x, p.y, p.sc, p.dir, ang, J.state == S_BITE ? 0xFFE8E8FF : WHITE);
-    if (J.hurt > 0) spr_sil(id, p.x, p.y, p.sc, p.dir, ang, 0xFFFFFF90);
+    int thrash = J.state == S_RECOIL && J.bite_done;
+    int id = thrash ? SPR_SHARK_THRASH : (J.open > 0.9f && J.state == S_BITE ? SPR_SHARK_BITE : (J.open > 0.3f ? SPR_SHARK_OPEN : SPR_SHARK));
+    float sq = J.squash, sx = p.sc * (1 - 0.1f * sq), sy = p.sc * (1 + 0.1f * sq);
+    float lineup = J.dur - BITE_SNAP;
+    float rx = 0, ry = 0;
+    if (J.state == S_BITE && J.st > lineup - 0.35f && J.st < lineup) { /* anticipation: trembles before the snap */
+        rx = sinf(J.t * 70) * 3; ry = cosf(J.t * 63) * 2;
+    }
+    if (J.state == S_BITE && J.st >= lineup) { sx *= 1.12f; sy *= 1.12f; } /* the lunge */
+    u32 col = J.state == S_BITE ? 0xFFE8E8FF : WHITE;
+    if (thrash) {
+        float a = ang + sinf(J.st * 16) * 0.35f;
+        spr(id, p.x, p.y, p.sc, p.dir, a, col);
+    } else {
+        if (J.state == S_BREACH) /* smear: faint ghosts along the arc */
+            for (int k = 2; k >= 1; k--)
+                spr_wave(id, J.hx[k], J.hy[k], sx, sy, p.dir, J.ha[k], col_alpha(0xD8F0FFFF, 0.22f - k * 0.06f), 1, 0, 0, 0, 0, 0, 0);
+        float amp = (J.state == S_DEAD ? 3 : 7) + 6 * J.wild, spd = J.state == S_DEAD ? 4 : 13 + 6 * J.wild;
+        spr_wave(id, p.x + rx, p.y + ry, sx, sy, p.dir, ang, col, 0, 0, amp, 0.035f, J.t * spd, -30, -165);
+        if (J.hurt > 0) spr_wave(id, p.x + rx, p.y + ry, sx, sy, p.dir, ang, 0xFFFFFF90, 1, 0, amp, 0.035f, J.t * spd, -30, -165);
+    }
     int weak = J.weak;
     float cx, cy, ux, uy, lx, ly;
     jaw_points(J.open, &cx, &cy, &ux, &uy, &lx, &ly);
@@ -447,21 +495,28 @@ static void draw_shark(Game *g) {
 
 static void draw_fin(Game *g) {
     (void)g;
-    float x = J.fin_x, y = J.fin_y, d = J.fin_dir;
-    float sc = 0.85f + 0.3f * ((y - (POOL_Y - 20)) / 50.0f);
+    float x = J.fin_x, y = J.fin_y + 3 * sinf(J.t * 5) + J.fin_sink * 12, d = J.fin_dir; /* bob; dives before a breach */
+    float sc = (0.85f + 0.3f * ((J.fin_y - (POOL_Y - 20)) / 50.0f)) * (1 - 0.35f * J.fin_sink);
     ellipse(x, y + 6, 46 * sc, 9 * sc, 0x0E5A78A0);
     for (int k = 1; k <= 3; k++) { /* wake */
         float w = k * 16 * sc;
         thick_line(x - d * k * 14 * sc, y + 4, x - d * (k * 14 + 22) * sc, y + 4 - w * 0.25f, 2.5f, col_alpha(WHITE, 0.7f - 0.15f * k));
         thick_line(x - d * k * 14 * sc, y + 4, x - d * (k * 14 + 22) * sc, y + 4 + w * 0.25f, 2.5f, col_alpha(WHITE, 0.7f - 0.15f * k));
     }
-    spr(SPR_FIN, x, y + 4, sc, d, 0, WHITE);
+    spr(SPR_FIN, x, y + 4, sc, d, 0.08f * sinf(J.t * 4), WHITE);
 }
 
 static void draw_hammer(Hammer *h) {
     float dir = (h->x1 - h->x0) >= 0 ? 1 : -1;
-    spr(SPR_HAMMER, h->x, h->y, h->sc, dir, h->ang, WHITE);
-    if (h->hurt > 0) spr_sil(SPR_HAMMER, h->x, h->y, h->sc, dir, h->ang, 0xFFFFFFA0);
+    float u = h->t / h->dur;
+    if (u < 0.45f) { /* rising: the arched leap frame, stretched along the jump at first */
+        float st = 1 + 0.25f * (1 - clampf(u / 0.2f, 0, 1));
+        spr_wave(SPR_HAMMER_LEAP, h->x, h->y, h->sc / st, h->sc * st, dir, h->ang + 0.45f, WHITE, 0, 0, 0, 0, 0, 0, 0);
+        if (h->hurt > 0) spr_wave(SPR_HAMMER_LEAP, h->x, h->y, h->sc / st, h->sc * st, dir, h->ang + 0.45f, 0xFFFFFFA0, 1, 0, 0, 0, 0, 0, 0);
+    } else { /* falling: straight body, tail thrashing */
+        spr_wave(SPR_HAMMER, h->x, h->y, h->sc * 1.12f, h->sc * 1.12f, dir, h->ang, WHITE, 0, 0, 6, 0.06f, J.t * 18 + h->phase, -10, -62);
+        if (h->hurt > 0) spr_sil(SPR_HAMMER, h->x, h->y, h->sc * 1.12f, dir, h->ang, 0xFFFFFFA0);
+    }
     if (h->spitter) ring(h->x, h->y - 4 * h->sc, 34 * h->sc, col_alpha(0x4FB8F0FF, 0.6f + 0.3f * sinf(J.t * 10)), 2);
 }
 
@@ -487,9 +542,36 @@ static void draw_jets(int front) {
     }
 }
 
+/* Unisphere orbit rings: tilted circles drawn as steel-band ribbons, split so
+ * the far half goes behind the globe and the near half in front. */
+static void draw_rings(int front) {
+    static const float TILT[3][2] = {{0.35f, 1.20f}, {-0.55f, 1.05f}, {0.95f, 1.32f}};
+    for (int r = 0; r < 3; r++) {
+        float a = TILT[r][0], b = TILT[r][1], R = GLOBE_R * (r == 2 ? 1.22f : 1.3f);
+        float ca = cosf(a), sa = sinf(a), cb = cosf(b), sb = sinf(b);
+        float px[40], py[40];
+        int n = 0;
+        for (int k = 0; k <= 48; k++) {
+            float th = k / 48.0f * 6.28318f + J.globe_rot * 0.15f * (r - 1);
+            float X = cosf(th) * R, Y = 0, Z = sinf(th) * R;
+            float Y1 = Y * cb - Z * sb, Z1 = Y * sb + Z * cb;     /* tilt about x */
+            float X2 = X * ca - Y1 * sa, Y2 = X * sa + Y1 * ca;   /* roll about z */
+            int vis = (Z1 >= 0) == (front != 0);
+            if (vis && n < 40) { px[n] = GLOBE_X + X2; py[n] = GLOBE_Y - Y2; n++; }
+            if ((!vis || k == 48) && n > 1) { spr_ribbon(SPR_RING_BAND, px, py, n, 4.5f, front ? WHITE : 0xB8B8C0FF, 0); n = 0; }
+            if (!vis) n = 0;
+        }
+    }
+}
+
 static void megajaw_draw_back(Game *g) {
     (void)g;
     art_bg(ART_BG_MEGAJAW, 0, J.phase >= 3 ? 0xFFE0D8FF : WHITE);
+    float tilt = 0.32f;  /* the axis leans back a little, like the real sculpture photographed from below */
+    draw_rings(0);
+    art_globe(GLOBE_X, GLOBE_Y, GLOBE_R, J.globe_rot, tilt, 0);
+    art_globe(GLOBE_X, GLOBE_Y, GLOBE_R, J.globe_rot, tilt, 1);
+    draw_rings(1);
     draw_jets(0);
 }
 
@@ -575,7 +657,9 @@ static int megajaw_shoot(Game *g, int player, float x, float y, float r, int pow
         if (h->hp <= 0) {
             game_damage_boss(g, player, HAM_KILL_DMG, h->x, h->y - 20);
             game_popup(g, h->x, h->y - 40, 0x60FF60FF, "SPLASH!");
-            game_particles(g, h->x, h->y, 22, 0xE8F8FFFF, 260, 6, 300);
+            splash(g, h->x, h->y, 16);
+            game_spark(g, h->x, h->y, 44);
+            game_rumble(g, player, 0.1f);
             h->active = 0;
         }
         result = HIT_WEAK;

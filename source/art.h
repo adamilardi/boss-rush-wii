@@ -20,10 +20,18 @@ void spr(int id, float x, float y, float scale, float dir, float ang, u32 color)
 void spr_xy(int id, float x, float y, float sx, float sy, float ang, u32 color);
 /* Same as spr(), but draws a solid silhouette in `color` (for hit flashes / tints). */
 void spr_sil(int id, float x, float y, float scale, float dir, float ang, u32 color);
+void spr_sil_xy(int id, float x, float y, float sx, float sy, float ang, u32 color);
 /* Stretch the whole sprite into a screen rectangle (top-left x,y). */
 void spr_box(int id, float x, float y, float w, float h, u32 color);
 /* Map a horizontal strip sprite along a polyline (u=0 at p[0]); silhouette if sil. */
 void spr_ribbon(int id, const float *px, const float *py, int n, float halfw, u32 color, int sil);
+/* Mesh-bent sprite: axis 0 bends columns vertically (tails), axis 1 shifts rows
+ * sideways (upper bodies, hair). Offset = amp*w*sin(phase+freq*pos), w ramps 0->1
+ * between local positions from..to (game units). */
+void spr_wave(int id, float x, float y, float sx, float sy, float dir, float ang, u32 color, int sil,
+              int axis, float amp, float freq, float phase, float from, float to);
+/* Spinning lat/long globe (Megajaw's Unisphere). pass 0 = far side, 1 = near side. */
+void art_globe(float cx, float cy, float R, float rot, float tilt, int pass);
 /* Full-screen painted background, modulated by tint. */
 void art_bg(int which, float dy, u32 tint);
 

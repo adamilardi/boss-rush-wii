@@ -20,10 +20,14 @@ Original game by Adam Ilardi. Since v0.4 the bosses, minions, projectiles, backg
 2D cartoon sprites made with Grok Imagine (see [Art pipeline](#art-pipeline)). HUD, crosshairs, warning zones and
 the tile font are still drawn in code so they stay crisp.
 
-![title](docs/screens/art-after-title.png)
-![kraken](docs/screens/art-after-kraken.png)
-![megajaw breach](docs/screens/art-after-megajaw.png)
-![skatepark](docs/screens/art-after-grindz.png)
+v0.5 adds an animation pass: extra key poses made with reference images, strip-deformed tentacles, tails and
+upper bodies, anticipation, squash and stretch, hit-stop, new particles, rumble, and a spinning Unisphere. See
+[docs/ANIMATION.md](docs/ANIMATION.md) for the research and choices. Clips: `docs/media/anim-*.mp4`.
+
+![title](docs/screens/anim-title.png)
+![kraken open beak](docs/screens/anim-kraken-open-beak.png)
+![megajaw globe](docs/screens/anim-megajaw-breach.png)
+![grindz launch](docs/screens/anim-grindz-launch.png)
 
 Before/after the art upgrade: `docs/screens/art-before-*.png` vs `docs/screens/art-after-*.png`.
 
@@ -154,6 +158,7 @@ Build flavors (via `EXTRA_CFLAGS`):
 `tools/dolphin_test.sh <dol> <seconds> <interval> <out-prefix>` boots a .dol in Dolphin under Xvfb and saves
 screenshots (needs `dolphin-emu`, `xvfb`, `imagemagick`). For real input, Dolphin's emulated Wii Remote can map
 IR to the mouse cursor and buttons to mouse clicks, and you drive it with `xdotool`.
+`tools/dolphin_clip.sh <dol> <start-secs> <clip-secs> <out.mp4>` records a short clip with ffmpeg.
 
 ### Balance simulator (no Wii or emulator needed)
 
@@ -222,19 +227,30 @@ still draws the red "about to land" ring and handles hits.
    the subject doesn't use) and saved untouched in `art/src/`. Backgrounds are generated at 4:3 or 16:9.
 2. `tools/process_art.py` keys the background out (color distance from the border median), removes speckles,
    despills the fringe, splits sheets into items, crops, downscales and packs each group into an atlas whose sides are
-   multiples of 4/8 (RGBA8). It also writes `source/art_gen.h` (one `SpriteDef` per sprite: atlas rect, origin, and
+   multiples of 4/8. It also writes `source/art_gen.h` (one `SpriteDef` per sprite: atlas rect, origin, and
    pixels per game unit), crops the backgrounds to 640x480 JPEGs, builds `sd/apps/bossrush/icon.png`, and writes
    previews to `art/preview/`.
 3. Each sprite's origin and scale are set in game units so it lines up with the existing hitboxes (e.g. the Kraken body
    is 240 units wide, Megajaw is 280 units nose-to-tail, riders are 84 units tall).
 
+Animation frames (v0.5): extra poses (`kraken_open`, `shark_bite`, `shark_thrash`, `hammer_leap`, `grindz_throw`,
+`grindz_launch`, `rider_*_poses`) are generated with the matching v0.4 render as a reference image. The script anchors
+them to the same weak-point marks so hitboxes don't move. Pose sheets get a shadow key, and the leap's splash is erased
+and reused as the `SPLASH` effect. The Unisphere is painted out of the Megajaw background (`bg_megajaw_noglobe.jpg`),
+and `globe_map.jpg` becomes `data/globe_map.png`, an equirectangular map that `art_globe()` wraps on a lit sphere.
+
+Textures are repacked to 16-bit when loaded (RGB5A3 for sprites, RGB565 for backgrounds), which halves memory.
+
 Memory: the common atlas (projectiles, splats, sparks, jets, logo) and the Kraken/title background stay loaded.
 Each boss's atlas and background are loaded in its `init` (`art_load_boss`), which frees the other bosses' textures
-first, so at most about 5 MB of textures is resident (demo builds print TEX/free MEM1/MEM2 in the top-left).
+first, so at most about 3.6 MB of textures is resident (demo builds print TEX/free MEM1/MEM2 in the top-left).
 
 Drawing API (`art.h`): `spr()` (scale, flip, rotate, tint), `spr_xy()` (separate x/y scale), `spr_sil()` (flat-color
 silhouette for hit flashes and telegraph tints), `spr_box()` (stretch into a rectangle), `spr_ribbon()` (bends a strip
-sprite along a polyline, used for tentacles) and `art_bg()`.
+sprite along a polyline, used for tentacles), `spr_wave()` (cutout-style strip deformation for tails and upper bodies;
+a smoothstep weight keeps the anchored part still), `art_globe()` and `art_bg()`. Game feel helpers in `game.c`:
+`game_hitstop()` (freezes the fight, capped and rate-limited, mirrored in the sim), `game_rumble()`, `game_fx()`
+(pop-and-fade effect sprites), `game_particles_k()` and `game_spray()`.
 
 ## Tuning
 
@@ -256,5 +272,6 @@ left, so a real family will take longer.
 
 * No sound or music yet.
 * Only tested in Dolphin, not yet on real hardware with real Wii Remotes and a sensor bar.
-* Art: one painted pose per rider and for Grindz (motion is rotation/squash), the Kraken's beak is painted shut
-  (the open mouth is an overlay), and the painted Unisphere doesn't spin. No difficulty select. No widescreen mode (renders 4:3, 640x480).
+* Animation uses key poses plus code deformation, not full frame-by-frame cycles, so a pose change can pop
+  (e.g. rider cruise to push). The AI pose sheets are close to the base sprites but not identical. 16-bit textures can
+  band slightly on gradients. No difficulty select. No widescreen mode (renders 4:3, 640x480).

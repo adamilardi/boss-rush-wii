@@ -87,6 +87,7 @@ typedef struct {
     float start_y, throw_frac, hurt, grind_fx;
     float tum_vx, tum_rot, ride_x, ride_y, ride_vx, ride_rot;  /* tumble */
     float wob;
+    float sq;                    /* landing squash (animation only) */
 } Rider;
 
 enum { B_CRUISE, B_THROW, B_LAUNCH, B_HANG, B_DROP, B_RECOVER, B_RETURN, B_BAIL, B_STUN, B_SUMMON, B_DEAD };
@@ -102,6 +103,7 @@ static struct {
     float wheel_regrow[2], hurt, spin;
     int slam_dmg, slam_need, throws_left;
     float rider_timer;
+    float squash, sway, vdir;    /* animation only */
     Rider r[MAX_RIDERS];
 } B;
 
@@ -145,9 +147,15 @@ static float deck_height(int v) {
     switch (v) { case V_BMX: return 12; case V_MOBILITY: return 9; case V_LONGBOARD: return 8; case V_SCOOTER: return 5; default: return 6; }
 }
 
-/* rider sprites, same order as TYPES */
+/* rider sprites, same order as TYPES: cruise, push, air, wipeout frames */
 static const int RIDER_SPR[] = {SPR_R_GRANDPA, SPR_R_GRANDMA, SPR_R_CARDIGAN, SPR_R_BMX_MAN,
                                 SPR_R_SKATE_WOMAN, SPR_R_BMX_WOMAN, SPR_R_KID_CAP, SPR_R_KID_PIGTAILS};
+static const int RIDER_PUSH[] = {SPR_RP_GRANDPA_PUSH, SPR_RP_GRANDMA_PUSH, SPR_RP_CARDIGAN_PUSH, SPR_RP_BMX_MAN_PUSH,
+                                 SPR_RP_SKATE_WOMAN_PUSH, SPR_RP_BMX_WOMAN_PUSH, SPR_RP_KID_CAP_PUSH, SPR_RP_KID_PIGTAILS_PUSH};
+static const int RIDER_AIR[] = {SPR_RP_GRANDPA_AIR, SPR_RP_GRANDMA_AIR, SPR_RP_CARDIGAN_AIR, SPR_RP_BMX_MAN_AIR,
+                                SPR_RP_SKATE_WOMAN_AIR, SPR_RP_BMX_WOMAN_AIR, SPR_RP_KID_CAP_AIR, SPR_RP_KID_PIGTAILS_AIR};
+static const int RIDER_FALL[] = {SPR_RP_GRANDPA_TUMBLE, SPR_RP_GRANDMA_TUMBLE, SPR_RP_CARDIGAN_TUMBLE, SPR_RP_BMX_MAN_TUMBLE,
+                                 SPR_RP_SKATE_WOMAN_TUMBLE, SPR_RP_BMX_WOMAN_TUMBLE, SPR_RP_KID_CAP_TUMBLE, SPR_RP_KID_PIGTAILS_TUMBLE};
 #define WHEEL_LX 20.0f   /* board wheels in the painted deck sprite */
 
 /* ------------------------------------------------------------------ riders */
@@ -199,7 +207,9 @@ static void knock_off(Game *g, Rider *r, int player, int air) {
     game_damage_boss(g, player, RIDER_KO_DMG + (air ? AIR_KO_BONUS : 0), r->x, r->y - r->z - 40);
     static const char *const MSG[] = {"WIPEOUT!", "BAIL!", "FACEPLANT!", "OOF!"};
     game_popup(g, r->x, r->y - r->z - 70 * persp(r->y), air ? 0xFFE040FF : 0x60FF60FF, air ? "AIR KO!" : MSG[rand() % 4]);
-    game_particles(g, r->x, r->y - r->z - 30 * persp(r->y), 10, 0xFFF080FF, 160, 4, 200);
+    game_particles(g, r->x, r->y - r->z - 30 * persp(r->y), 6, 0xFFF080FF, 160, 4, 200);
+    game_particles_k(g, r->x, r->y - r->z - 30 * persp(r->y), 6, 0xFFF080FF, 300, 3, 300, PK_STAR);
+    if (air) { game_hitstop(g, 0.04f); game_spark(g, r->x, r->y - r->z - 40 * persp(r->y), 40); }
 }
 
 static void rider_throw(Game *g, Rider *r) {
@@ -221,6 +231,7 @@ static void update_riders(Game *g, float dt) {
         if (r->state == R_OFF) continue;
         r->t += dt;
         if (r->hurt > 0) r->hurt -= dt;
+        if (r->sq > 0) r->sq -= dt * 4;
         if (r->state == R_TUMBLE) {
             r->x += r->tum_vx * dt;
             r->z += r->vz * dt; r->vz -= GRAV * 1.3f * dt;
@@ -251,6 +262,10 @@ static void update_riders(Game *g, float dt) {
             }
         }
         if (r->z <= support + 0.5f && r->vz <= 0) {
+            if (r->vz < -60) { /* landed from a jump or a drop-in: squash + dust (looks only) */
+                r->sq = clampf(-r->vz / 300, 0.4f, 1);
+                game_fx(g, SPR_SPLAT_DUST, r->x, r->y - support + 4, 22 * persp(r->y), 0.35f);
+            }
             r->z = support; r->vz = 0;
             if (support > 0) { r->grind_fx -= dt; if (r->grind_fx <= 0) { r->grind_fx = 0.06f; game_particles(g, r->x - r->dir * 10, r->y - r->z, 2, 0xFFD040FF, 120, 2.5f, 300); } }
         } else {
@@ -289,10 +304,12 @@ static void draw_rider(Game *g, Rider *r) {
     float sc = rider_scale(r);
     int id = RIDER_SPR[r->type];
     ellipse(r->x, r->y + 1, 24 * sc, 5 * sc, 0x00000048); /* shadow */
-    if (r->state == R_TUMBLE) {
-        float cx = r->x, cy = r->y - r->z - 40 * sc, a = r->tum_rot * -r->dir, sn = sinf(a), cs = cosf(a);
+    if (r->state == R_TUMBLE) { /* wipeout frame, spinning a bit less since the pose already sells the fall */
+        id = RIDER_FALL[r->type];
+        float cx = r->x, cy = r->y - r->z - 40 * sc, a = r->tum_rot * 0.55f * -r->dir, sn = sinf(a), cs = cosf(a);
         float ax = cx - r->dir * 40 * sc * sn, ay = cy + 40 * sc * cs;
-        spr(id, ax, ay, sc, r->dir, a, WHITE);
+        float fade = r->t > 1.1f ? (1.4f - r->t) / 0.3f : 1;
+        spr(id, ax, ay, sc, r->dir, a, col_alpha(WHITE, clampf(fade, 0, 1)));
         if (r->t < 1.0f)
             for (int k = 0; k < 3; k++) {
                 float an = B.t * 6 + k * 2.1f;
@@ -300,12 +317,19 @@ static void draw_rider(Game *g, Rider *r) {
             }
         return;
     }
+    int air = r->z > 6 && r->vz != 0;
     float tilt = r->z > 4 ? -0.22f * (r->vz > 0 ? 1 : -0.6f) : 0;
-    float bob = 1 + 0.025f * sinf(B.t * 7 + r->wob);
-    float k = sc / SPRITES[id].ppu;
-    (void)k;
-    spr_xy(id, r->x, r->y - r->z, r->dir * sc, sc * bob, tilt * r->dir, WHITE);
-    if (r->hurt > 0) spr_sil(id, r->x, r->y - r->z, sc, r->dir, tilt, 0xFFFFFFB0);
+    /* push cycle: every ~1.2 s the rider kicks/pumps (push frame) then cruises */
+    float cyc = fmodf(B.t * 0.85f + r->wob, 1.0f);
+    int push = !air && cyc < 0.32f;
+    if (air) id = RIDER_AIR[r->type]; else if (push) id = RIDER_PUSH[r->type];
+    float bob = 0.025f * sinf(B.t * 7 + r->wob);
+    float sq = r->sq > 0 ? r->sq : 0, st = air ? 0.06f * clampf(r->vz / 300, -1, 1) : 0;  /* stretch up, squash on landing */
+    float sx = sc * (1 + 0.22f * sq - st), sy = sc * (1 + bob - 0.25f * sq + st);
+    /* upper body bobs/leans over the rigid ride (mesh rows, cutout-style secondary motion) */
+    float lean = push ? 2.5f : 1.2f;
+    spr_wave(id, r->x, r->y - r->z, sx, sy, r->dir, tilt, WHITE, 0, 1, lean, 0, B.t * 7 + r->wob + 1.57f, -24, -84);
+    if (r->hurt > 0) spr_wave(id, r->x, r->y - r->z, sx, sy, r->dir, tilt, 0xFFFFFFB0, 1, 1, lean, 0, B.t * 7 + r->wob + 1.57f, -24, -84);
     if (r->z > 6) { /* airborne = vulnerable */
         float cx, cy;
         rider_center(r, &cx, &cy);
@@ -340,7 +364,7 @@ static void boss_weak(float *hx, float *hy, float wx[2], float wy[2]) {
 static void grindz_init(Game *g) {
     art_load_boss(ART_BOSS_GRINDZ);
     for (int i = 0; i < MAX_RIDERS; i++) B.r[i].state = R_OFF;
-    B.t = 0; B.phase = 1; B.roar = 0;
+    B.t = 0; B.phase = 1; B.roar = 0; B.squash = 0; B.vdir = 1;
     set_state(B_CRUISE, 0);
     B.x = 320; B.y = CRUISE_Y; B.z = 0; B.dir = 1; B.speed = 80;
     B.atk_timer = 3.5f; B.rider_timer = 1.0f;
@@ -378,6 +402,8 @@ static void begin_attack(Game *g) {
 
 static void grindz_update(Game *g, float dt) {
     B.t += dt;
+    B.squash = lerpf(B.squash, 0, clampf(dt * 7, 0, 1));
+    B.vdir = lerpf(B.vdir, B.dir, clampf(dt * 12, 0, 1));  /* eased turnaround (drawn as a quick flip-squash) */
     if (B.hurt > 0) B.hurt -= dt;
     if (B.roar > 0) B.roar -= dt;
     int fighting = g->state == ST_FIGHT && !g->boss_dead;
@@ -394,6 +420,8 @@ static void grindz_update(Game *g, float dt) {
         if (phase != B.phase) {
             B.phase = phase; B.roar = 1.4f;
             game_shake(g, 12);
+            game_hitstop(g, 0.1f);
+            game_rumble(g, -1, 0.35f);
             game_banner(g, phase == 2 ? "GNARLY!" : "DEAD MAN'S SESSION!", 2.2f);
         }
     }
@@ -444,6 +472,9 @@ static void grindz_update(Game *g, float dt) {
         if (B.slam_dmg >= B.slam_need) {
             game_damage_boss(g, -1, 25, B.x, B.y - B.z - 120);
             game_popup(g, B.x, B.y - B.z - 170, 0x60FF60FF, "HE BAILED!");
+            game_hitstop(g, 0.11f);
+            game_rumble(g, -1, 0.25f);
+            game_spark(g, B.x, B.y - B.z - 120, 70);
             set_state(B_BAIL, 1.0f); B.spin = 0;
         } else if (u >= 1) set_state(B_DROP, 0.22f);
         break;
@@ -453,7 +484,10 @@ static void grindz_update(Game *g, float dt) {
             game_damage_team(g, DMG_SLAM, B.x, B.y - 20);
             game_popup(g, B.x, B.y - 80, 0xFF6060FF, "SLAM!");
             game_shake(g, 18);
-            game_particles(g, B.x, B.y, 30, 0xD8D8D0FF, 320, 7, 500);
+            game_hitstop(g, 0.07f);
+            B.squash = 1;
+            game_particles(g, B.x, B.y, 18, 0xD8D8D0FF, 320, 7, 500);
+            game_fx(g, SPR_SPLAT_DUST, B.x, B.y - 10, 110, 0.6f);
             set_state(B_RECOVER, 0.8f);
         }
         break;
@@ -462,7 +496,9 @@ static void grindz_update(Game *g, float dt) {
         B.z = (B.ty - 250) * (1 - u * u) + sinf(u * M_PI) * 40;
         if (u >= 1) {
             B.z = 0; B.spin = 0;
-            game_particles(g, B.x, B.y, 20, 0xFFF080FF, 200, 5, 300);
+            game_particles(g, B.x, B.y, 14, 0xFFF080FF, 200, 5, 300);
+            game_fx(g, SPR_SPLAT_DUST, B.x, B.y - 10, 80, 0.5f);
+            B.squash = 0.8f;
             set_state(B_STUN, 1.4f);
         }
         break;
@@ -529,13 +565,25 @@ static void draw_grindz(Game *g) {
     if (B.state == B_HANG) bp = mkpose(B.x, B.y - B.z, 0.25f * sinf(B.t * 7), p.sc, B.dir);
     float ang = atan2f(p.s, p.c);
     Pose fp = p; fp.y -= dh * p.sc * p.c; fp.x += p.dir * dh * p.sc * p.s;
-    spr(SPR_GRINDZ, fp.x, fp.y, p.sc, p.dir, ang, WHITE);
-    if (B.hurt > 0) spr_sil(SPR_GRINDZ, fp.x, fp.y, p.sc, p.dir, ang, 0xFFFFFF90);
-    if (B.roar > 0) spr_sil(SPR_GRINDZ, fp.x, fp.y, p.sc, p.dir, ang, col_alpha(0xFF3020FF, 0.2f + 0.2f * sinf(B.t * 30)));
+    /* frames: cruise body, throw wind-up (arms overhead), launch/air pose */
+    int air = B.state == B_LAUNCH || B.state == B_HANG || B.state == B_DROP || B.state == B_BAIL;
+    int id = B.state == B_THROW ? SPR_GRINDZ_THROW : (air && !(B.state == B_LAUNCH && B.st < B.dur * 0.35f) ? SPR_GRINDZ_LAUNCH : SPR_GRINDZ);
+    float u = B.dur > 0 ? clampf(B.st / B.dur, 0, 1) : 0;
+    float sq = B.squash;
+    if (B.state == B_LAUNCH && u < 0.35f) sq += 0.6f * sinf(u / 0.35f * 3.14159f);   /* crouch: anticipation before the launch */
+    float turn = clampf(fabsf(B.vdir), 0.25f, 1);
+    float sx = p.sc * (1 + 0.12f * sq) * turn, sy = p.sc * (1 - 0.14f * sq);
+    float lean = 0;
+    if (B.state == B_THROW) lean = u < 0.8f ? -0.18f * (u / 0.8f) : -0.18f + 0.5f * (u - 0.8f) / 0.2f;  /* rear back, then whip forward */
+    /* beard / cardigan / hair: rows above the hips sway (secondary motion) */
+    float sway = B.state == B_CRUISE ? 2.2f : (air ? 3.5f : 1.5f);
+    spr_wave(id, fp.x, fp.y, sx, sy, p.dir, ang + lean, WHITE, 0, 1, sway, 0.03f, B.t * 6, -25, -80);
+    if (B.hurt > 0) spr_wave(id, fp.x, fp.y, sx, sy, p.dir, ang + lean, 0xFFFFFF90, 1, 1, sway, 0.03f, B.t * 6, -25, -80);
+    if (B.roar > 0) spr_wave(id, fp.x, fp.y, sx, sy, p.dir, ang + lean, col_alpha(0xFF3020FF, 0.2f + 0.2f * sinf(B.t * 30)), 1, 1, sway, 0.03f, B.t * 6, -25, -80);
     draw_board(&bp, mask, WHITE);
-    if (B.state == B_THROW) { /* giant spare board held overhead */
-        Pose ob = mkpose(0, 0, 0.08f * sinf(B.t * 10), p.sc * 1.05f, B.dir);
-        pp(&fp, 4, -86, &ob.x, &ob.y);
+    if (B.state == B_THROW && u < 0.97f) { /* giant spare board held overhead in the painted hands */
+        Pose ob = mkpose(0, 0, 0.08f * sinf(B.t * 10) + lean, p.sc * 1.05f, B.dir);
+        pp(&fp, 14 + 30 * sinf(lean), -80, &ob.x, &ob.y);
         draw_board(&ob, 3, 0xFFD0D0FF);
     }
     if (B.state == B_SUMMON) text_c(B.x, B.y - 180, 0.8f, WHITE, "TWEEET!");
@@ -662,7 +710,11 @@ static int grindz_shoot(Game *g, int player, float x, float y, float r, int powe
                 B.wheel_regrow[w] = 7.0f;
                 game_damage_boss(g, player, 10, wx[w], wy[w]);
                 game_popup(g, wx[w], wy[w] - 30, 0xFFB040FF, "WOBBLE!");
-                game_particles(g, wx[w], wy[w], 16, 0xF0E6B0FF, 220, 5, 300);
+                game_particles(g, wx[w], wy[w], 10, 0xF0E6B0FF, 220, 5, 300);
+                game_particles_k(g, wx[w], wy[w], 8, 0xFFD040FF, 360, 3, 300, PK_STREAK);
+                game_spark(g, wx[w], wy[w], 46);
+                game_hitstop(g, 0.06f);
+                game_rumble(g, player, 0.15f);
                 if (B.state == B_CRUISE) set_state(B_STUN, 1.2f);
             }
         }

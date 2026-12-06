@@ -63,6 +63,7 @@ int main(int argc, char **argv) {
         start_boss(&G, boss);
         int result = 0;
         for (int f = 0; f < 60 * 240 && !result; f++) {
+            if (G.hitstop > 0) { G.hitstop -= dt; continue; } /* hit-stop: everything holds, same as main.c */
             G.time += dt; G.state_t += dt;
             for (int i = 0; i < MAX_PLAYERS; i++) if (G.pl[i].fire_cd > 0) G.pl[i].fire_cd -= dt;
             if (G.state != ST_INTRO || 1) autoplay(&G, bots, dt);
