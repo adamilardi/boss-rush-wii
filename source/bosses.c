@@ -4,6 +4,7 @@
 #include "game.h"
 
 extern const BossDef BOSS_KRAKEN;
+extern const BossDef BOSS_MEGAJAW;
 
 /* Not built yet: shown on boss-select as COMING SOON. */
 static const BossDef BOSS_MEGA_ROBOT = {
@@ -19,6 +20,7 @@ static const BossDef BOSS_DRAGON_KING = {
 
 const BossDef *const BOSS_TABLE[] = {
     &BOSS_KRAKEN,
+    &BOSS_MEGAJAW,
     &BOSS_MEGA_ROBOT,
     &BOSS_DRAGON_KING,
 };

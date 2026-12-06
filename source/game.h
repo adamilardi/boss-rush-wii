@@ -71,6 +71,7 @@ typedef struct {
     u32 color;
     float x, y, cur_r;      /* derived each frame */
     float spin;
+    u32 splat;              /* color of the splat when it lands (0 = ink) */
 } Proj;
 
 typedef struct {
@@ -86,6 +87,7 @@ typedef struct {
 
 typedef struct {
     float x, y, r, t;
+    u32 color;              /* 0 = default dark ink */
 } Splat;
 
 typedef enum { ST_TITLE, ST_INTRO, ST_FIGHT, ST_DEFEAT, ST_WIN, ST_GAMEOVER } State;

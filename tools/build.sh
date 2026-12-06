@@ -10,7 +10,13 @@ ZIP=${1:-$(pwd)/../boss-rush-wii-sd.zip}
 mkdir -p dist
 make clean >/dev/null
 make EXTRA_CFLAGS=-DAUTOPLAY
-cp boss-rush.dol dist/boss-rush-demo.dol
+cp boss-rush.dol dist/boss-rush-demo.dol            # bots fight the Kraken
+make clean >/dev/null
+make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=1"
+cp boss-rush.dol dist/boss-rush-demo-megajaw.dol    # bots fight Megajaw
+make clean >/dev/null
+make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=4"   # 4 = BOSS_COUNT = BOSS RUSH entry
+cp boss-rush.dol dist/boss-rush-demo-rush.dol       # bots play Boss Rush: Kraken, then Megajaw
 make clean >/dev/null
 make
 cp boss-rush.dol dist/boot.dol

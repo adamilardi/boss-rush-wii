@@ -2,14 +2,26 @@
 
 A family co-op boss rush for the Nintendo Wii, played through the Homebrew Channel.
 Up to 4 players point their Wii Remotes at the TV and shoot giant bosses together.
-This first prototype has one boss, **Kraken Attack**. **Mega Robot** and **Dragon King** show up on
-the boss-select screen as COMING SOON, and the code is set up so each one is a single new file.
+## Bosses
+
+| Boss | Status |
+| --- | --- |
+| **Kraken Attack** - giant sea monster rising from a stormy ocean | playable |
+| **Megajaw: Fountain Fury** - giant great white at the Unisphere in Flushing Meadows-Corona Park, Queens | playable |
+| **Mega Robot** - giant mechanical menace | COMING SOON |
+| **Dragon King** - fantasy fire-breathing finale | COMING SOON |
+| **BOSS RUSH** - every finished boss in order (Kraken, then Megajaw); team heals 30 HP between bosses | playable |
+
+Pick one on the title screen with D-pad left/right. Each boss is a single source file
+(see [Adding a boss](#adding-a-boss)).
 
 Original game by Adam Ilardi. Programmer art: everything is drawn with GRRLIB shapes at
 640x480, and the font is a generated tile sheet.
 
 ![title](docs/screens/title.png)
 ![fight](docs/screens/fight-phase2.png)
+![boss select](docs/screens/shark-select.png)
+![megajaw breach](docs/screens/shark-breach.png)
 
 ## Controls (Wii Remote, held pointing at the TV)
 
@@ -41,6 +53,29 @@ then anyone presses +.
 * Phases: 1 (above 60%), 2 **ENRAGED** (60% and below, sweeps, ink volleys, double attacks), 3 **LAST STAND** (25% and below).
 * Boss HP scales with player count. The results screen shows damage, accuracy, saves (blobs popped) and an MVP.
 * Remotes rumble when the team gets hit.
+
+## How the Megajaw fight works
+
+The arena is drawn after the real Unisphere: a steel globe of latitude/longitude lines with solid continents and three
+tilted orbit rings, a round fountain pool full of tall white jets in front, crowd barriers along the bottom, trees on the
+left, the tennis stadium's white roof behind, and a bright blue sky with clouds.
+
+* **Fin circling (can't be hit):** Megajaw swims around the pool with only its fin showing. Shots at the fin just go "TINK".
+* **Breach:** a dotted red arc and a ring show where it will leap from and where it will land. Then it arcs across the
+  screen, sometimes straight through the globe and its rings. While it's in the air:
+  * the **eye** (yellow ring) and the **gills** (orange ring) are weak points;
+  * the **mouth** (red ring, "x2") takes extra damage while it's open.
+* **Bite lunge:** it lines up on one spot, with a big red circle, a shrinking yellow timing ring and jaws opening wider.
+  Fill the **STOP IT!** meter with damage on its eye, gills or mouth before the jaws snap. If you do, it recoils and the
+  boss takes big bonus damage. If not, **CHOMP** costs the team 24 HP.
+* **Hammerheads:** they leap out of the pool and over the barriers in arcs. Shoot them in mid-air (2 hits, or one charged
+  blast) for bonus boss damage. One that gets over the barrier costs a little team HP. Hammerheads with a blue ring
+  **spit waterspouts** at the screen. Pop them ("POP!") like the Kraken's ink. A spout that lands splashes water over part
+  of the screen.
+* **Phases:** 1 (above 60%); 2 **FRENZY** (60% and below: faster leaps, more hammerheads, more bites); 3 **FEEDING FRENZY**
+  (25% and below: double breaches, and the fountain throws red-marked geysers). Stay out of a geyser column and you won't be
+  soaked. A soaked crosshair can't shoot for a moment. Aim away from the column before it erupts.
+* Boss HP scales with player count, and the bite meter scales too.
 
 ## Install on the Wii
 
@@ -77,6 +112,8 @@ Build flavors (via `EXTRA_CFLAGS`):
 
 * default: the real game (`boot.dol`).
 * `make EXTRA_CFLAGS=-DAUTOPLAY`: demo build. Two bot players join and fight by themselves. Used for emulator testing.
+  `-DAUTOPLAY_BOSS=<index>` picks the boss (0 Kraken, 1 Megajaw, 4 = BOSS RUSH). `tools/build.sh` makes all three
+  (`dist/boss-rush-demo.dol`, `-megajaw.dol`, `-rush.dol`).
 * `make EXTRA_CFLAGS=-DINPUT_DEBUG`: shows raw Wii Remote button bits on the title screen.
 
 ### Testing in Dolphin (headless)
@@ -84,6 +121,13 @@ Build flavors (via `EXTRA_CFLAGS`):
 `tools/dolphin_test.sh <dol> <seconds> <interval> <out-prefix>` boots a .dol in Dolphin under Xvfb and saves
 screenshots (needs `dolphin-emu`, `xvfb`, `imagemagick`). For real input, Dolphin's emulated Wii Remote can map
 IR to the mouse cursor and buttons to mouse clicks, and you drive it with `xdotool`.
+
+### Balance simulator (no Wii or emulator needed)
+
+`tools/sim.sh <boss index> <seeds> [bots]` compiles the game logic natively (tools/sim has stand-ins for libogc/GRRLIB),
+runs the same autoplay bots at faster than real time, and prints win rate, fight time, team HP left, and how the team
+got hurt. Example: `tools/sim.sh 1 100 2` is Megajaw with 2 bots over 100 random seeds. It matches Dolphin (the Kraken
+takes about 36 s in both).
 
 Note: pressing HOME inside Dolphin shows an "unknown instruction" error. That's expected when you boot a .dol
 directly, because there is no Homebrew Channel to return to. On the real Wii, `exit(0)` goes back to the HBC.
@@ -98,6 +142,7 @@ source/
   gfx.c/.h       drawing helpers (text, gradients, thick lines, rings, bars)
   bosses.c       BOSS_TABLE: boss order for boss-select and BOSS RUSH
   boss_kraken.c  the Kraken
+  boss_megajaw.c Megajaw: Fountain Fury (also owns the hammerhead minions and geysers)
 data/font.png    generated tile font (tools/make_assets.py)
 sd/apps/bossrush meta.xml + icon.png for the Homebrew Channel (boot.dol is copied in by tools/build.sh)
 ```
@@ -119,7 +164,7 @@ sd/apps/bossrush meta.xml + icon.png for the Homebrew Channel (boot.dol is copie
    };
    ```
 2. In `bosses.c`, delete the placeholder `BOSS_MEGA_ROBOT`, add `extern const BossDef BOSS_MEGA_ROBOT;`,
-   and leave it in `BOSS_TABLE`. The Makefile picks up every `.c` file in `source/` on its own.
+   and leave it in `BOSS_TABLE`. (`boss_megajaw.c` is a worked example that adds its own minions and hazards.) The Makefile picks up every `.c` file in `source/` on its own.
 3. Use the shared helpers instead of writing your own:
    * `game_damage_boss(g, player, amount, x, y)`: call it from `shoot()` when a weak point is hit. It handles HP, popups, credit, and death.
    * `game_spawn_proj(g, sx, sy, tx, ty, speed, arc, radius, hp, dmg, color)`: something that flies at the screen and
@@ -128,9 +173,14 @@ sd/apps/bossrush meta.xml + icon.png for the Homebrew Channel (boot.dol is copie
    * `boss_hp_frac(g)` tells you which phase you're in.
 
 The game owns players, shots, projectiles, the HP bars, phase banners, results, and BOSS RUSH sequencing.
-In BOSS RUSH the team heals 30 between bosses.
+In BOSS RUSH the team heals 30 between bosses. A spawned projectile can carry a custom "landed" splash color: set `p->splat` on the `Proj` returned by
+`game_spawn_proj` (Megajaw uses water; 0 keeps the dark Kraken ink).
 
 ## Tuning
+
+Megajaw's numbers are at the top of `boss_megajaw.c`: per-phase circle/telegraph/breach/bite times, hammerhead rate and
+cap, spit chance and spout speed, `DMG_BITE`, `BITE_NEED_*`, the weak-point damages and `HAM_KILL_DMG`. Use `tools/sim.sh`
+to check the effect. With 2 accurate bots Megajaw takes about 42 s and leaves roughly 60 HP on average.
 
 The Kraken's numbers are at the top of `boss_kraken.c`: attack interval, telegraph time, ink volley size and speed
 per phase, tip HP, and `DMG_SLAM` / `DMG_SWEEP` / `DMG_INK`. Boss HP is in the `BossDef`, and team HP is

@@ -107,14 +107,14 @@ int game_nearest_player(Game *g, float x, float y, float *px, float *py) {
     return best;
 }
 
-static void add_splat(Game *g, float x, float y, float r) {
+static void add_splat(Game *g, float x, float y, float r, u32 color) {
     int slot = 0;
     float oldest = 1e9f;
     for (int i = 0; i < MAX_SPLATS; i++) {
         if (g->splats[i].t <= 0) { slot = i; break; }
         if (g->splats[i].t < oldest) { oldest = g->splats[i].t; slot = i; }
     }
-    g->splats[slot] = (Splat){x, y, r, 2.5f};
+    g->splats[slot] = (Splat){x, y, r, 2.5f, color};
 }
 
 /* Called by main for every shot. Projectiles are checked first so shooting an
@@ -166,7 +166,7 @@ void game_update_systems(Game *g, float dt) {
             p->active = 0;
             if (g->state == ST_FIGHT) {
                 game_damage_team(g, p->dmg, p->x, p->y);
-                add_splat(g, p->x, p->y, p->r * 1.6f);
+                add_splat(g, p->x, p->y, p->r * 1.6f, p->splat);
                 game_particles(g, p->x, p->y, 20, p->color, 260, 7, 300);
             }
         }
@@ -234,7 +234,7 @@ void game_draw_splats(Game *g) {
         Splat *s = &g->splats[i];
         if (s->t <= 0) continue;
         float a = clampf(s->t / 1.0f, 0, 1) * 0.92f;
-        u32 c = col_alpha(0x1A0A2AFF, a);
+        u32 c = col_alpha(s->color ? s->color : 0x1A0A2AFF, a);
         disc(s->x, s->y, s->r, c);
         for (int k = 0; k < 7; k++) {
             float ang = k * 0.9f + i;

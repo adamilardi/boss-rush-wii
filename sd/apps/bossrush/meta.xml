@@ -2,8 +2,8 @@
 <app version="1">
   <name>Boss Rush</name>
   <coder>Adam Ilardi</coder>
-  <version>0.1</version>
+  <version>0.2</version>
   <release_date>20261206</release_date>
   <short_description>Family co-op Wii Remote boss shooter</short_description>
-  <long_description>Up to 4 players point their Wii Remotes at the TV to blast giant bosses together. Press A to join on the title screen, + to start. A shoots (hold for auto-fire), hold B to charge a big blast. Shoot the Kraken's eyes and glowing tentacle tips, block telegraphed slams, and pop ink blobs before they hit the team. HOME returns to the Homebrew Channel.</long_description>
+  <long_description>Up to 4 players point their Wii Remotes at the TV to blast giant bosses together. Press A to join on the title screen, D-pad left/right to pick a boss, + to start. A shoots (hold for auto-fire), hold B to charge a big blast. KRAKEN ATTACK: shoot the Kraken's eyes and glowing tentacle tips, block telegraphed slams, and pop ink blobs. MEGAJAW: FOUNTAIN FURY (new): a giant great white breaches around the Unisphere in Queens. Shoot its eye, gills and open mouth, stop its bite lunge, shoot hammerhead minions in mid-air, pop their waterspouts, and dodge the geysers. BOSS RUSH plays them in a row. HOME returns to the Homebrew Channel.</long_description>
 </app>

@@ -50,10 +50,10 @@ static void start_boss(Game *g, int idx) {
         p->damage = p->shots = p->hits = p->saves = 0;
         p->charge = 0;
     }
+    game_banner(g, g->boss->name, 3.0f); /* a boss's init() may replace this */
     g->boss->init(g);
     g->state = ST_INTRO;
     g->state_t = 0;
-    game_banner(g, g->boss->name, 3.0f);
 }
 
 static void go_title(Game *g) {
@@ -90,6 +90,15 @@ static void try_start(Game *g) {
     }
 }
 
+/* After a win: next boss in BOSS RUSH (team heals 30), otherwise back to the title. */
+static void win_continue(Game *g) {
+    int next = g->rush ? first_implemented_from(g->rush_index + 1) : -1;
+    if (next >= 0) {
+        g->team_hp = g->team_hp + 30 > TEAM_HP_MAX ? TEAM_HP_MAX : g->team_hp + 30;
+        start_boss(g, next);
+    } else go_title(g);
+}
+
 /* ------------------------------------------------------------------ input */
 
 typedef struct { u32 down, held, up; int ir_valid; float ir_x, ir_y; int connected; } Pad;
@@ -114,6 +123,9 @@ static void read_pads(Pad pads[MAX_PLAYERS]) {
 }
 
 #ifdef AUTOPLAY
+#ifndef AUTOPLAY_BOSS
+#define AUTOPLAY_BOSS 0 /* index into BOSS_TABLE; make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=1" */
+#endif
 /* Demo build (make AUTOPLAY=1): two bot players join, aim and shoot by
  * themselves. Used to test in an emulator without real Wii Remotes. */
 static float bot_tx[MAX_PLAYERS], bot_ty[MAX_PLAYERS], bot_retarget[MAX_PLAYERS];
@@ -122,9 +134,10 @@ static void autoplay(Game *g, Pad pads[MAX_PLAYERS], float dt) {
     if (g->state == ST_TITLE) {
         if (g->state_t > 1.0f && !g->pl[0].joined) join(g, 0);
         if (g->state_t > 1.6f && !g->pl[1].joined) join(g, 1);
-        if (g->state_t > 3.5f) { g->select = 0; try_start(g); }
+        if (g->state_t > 3.5f) { g->select = AUTOPLAY_BOSS; try_start(g); }
         return;
     }
+    if (g->state == ST_WIN && g->rush && g->state_t > 4) { win_continue(g); return; }
     if ((g->state == ST_WIN || g->state == ST_GAMEOVER) && g->state_t > 6) { go_title(g); return; }
     for (int i = 0; i < bots; i++) {
         Player *p = &g->pl[i];
@@ -257,13 +270,7 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
         break;
     case ST_WIN:
         g->boss->update(g, dt);
-        if ((anydown & (WPAD_BUTTON_A | WPAD_BUTTON_PLUS)) && g->state_t > 1.0f) {
-            int next = g->rush ? first_implemented_from(g->rush_index + 1) : -1;
-            if (next >= 0) {
-                g->team_hp = g->team_hp + 30 > TEAM_HP_MAX ? TEAM_HP_MAX : g->team_hp + 30;
-                start_boss(g, next);
-            } else go_title(g);
-        }
+        if ((anydown & (WPAD_BUTTON_A | WPAD_BUTTON_PLUS)) && g->state_t > 1.0f) win_continue(g);
         break;
     case ST_GAMEOVER:
         g->boss->update(g, dt);
@@ -362,7 +369,8 @@ static void draw_title(Game *g) {
     rect_outline(70, 178, 500, 96, ok ? 0xFFE040FF : 0x808080FF, 3);
     text(84, 208, 1.2f, 0xFFFFFFFF, "<");
     text(536, 208, 1.2f, 0xFFFFFFFF, ">");
-    text_c(320, 188, 1.2f, ok ? WHITE : 0x909090FF, "%s", name);
+    float nz = 460.0f / (strlen(name) * 20.0f);
+    text_c(320, 188, nz > 1.2f ? 1.2f : nz, ok ? WHITE : 0x909090FF, "%s", name);
     text_c(320, 228, 0.6f, ok ? 0xBFE6FFFF : 0x909090FF, "%s", tag);
     if (!ok) text_c(320, 250, 0.6f, 0xFF9040FF, "COMING SOON");
     else text_c(320, 250, 0.55f, 0xA0A0A0FF, "D-PAD LEFT / RIGHT TO CHOOSE");
