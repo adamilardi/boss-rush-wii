@@ -1,0 +1,6 @@
+build/
+*.elf
+*.dol
+*.map
+dist/
+test-out/

@@ -1,0 +1,147 @@
+#ifndef GAME_H
+#define GAME_H
+#include <gccore.h>
+#include "gfx.h"
+
+#define MAX_PLAYERS 4
+#define MAX_PROJ 48
+#define MAX_PARTS 300
+#define MAX_POPUPS 32
+#define MAX_SPLATS 8
+#define TEAM_HP_MAX 100
+
+typedef struct Game Game;
+
+/* ---------------------------------------------------------------------------
+ * Boss interface. Every boss is one BossDef in its own boss_*.c file, listed
+ * in BOSS_TABLE (bosses.c). The core game owns players, shots, enemy
+ * projectiles, particles, team HP and the boss HP bar; a boss only animates
+ * itself, spawns attacks through the game_* helpers below, and answers
+ * "did this shot hit you?".
+ * ------------------------------------------------------------------------- */
+typedef struct BossDef {
+    const char *name;          /* shown on boss-select and HP bar, UPPERCASE */
+    const char *tagline;       /* one-liner on boss-select */
+    int implemented;           /* 0 = shown as COMING SOON */
+    int base_hp;               /* HP with 1 player */
+    int hp_per_extra_player;   /* added per extra player */
+    void (*init)(Game *g);                 /* reset state at fight start */
+    void (*update)(Game *g, float dt);     /* also called while g->boss_dead */
+    void (*draw_back)(Game *g);            /* arena background */
+    void (*draw_boss)(Game *g);            /* boss body (behind front layer) */
+    void (*draw_front)(Game *g);           /* foreground layer + limbs in front */
+    /* A shot landed at (x,y) with blast radius r and power p (1 = normal,
+     * charged shots are bigger). Return HIT_* so the game can show feedback.
+     * Damage the boss with game_damage_boss(). */
+    int (*shoot)(Game *g, int player, float x, float y, float r, int power);
+    /* Optional: a point worth shooting (used by demo/attract autoplay).
+     * Return 0 if nothing is targetable right now. */
+    int (*demo_target)(Game *g, int which, float *x, float *y);
+} BossDef;
+
+enum { HIT_NONE = 0, HIT_WEAK = 1, HIT_ARMOR = 2 };
+
+extern const BossDef *const BOSS_TABLE[];
+extern const int BOSS_COUNT;
+
+typedef struct {
+    int joined;
+    int connected;
+    u32 color;
+    float x, y;          /* crosshair position */
+    int ir_valid;
+    float fire_cd;
+    float charge;        /* 0..1 while holding B */
+    float flash;         /* muzzle flash timer */
+    float rumble_t;
+    int damage;          /* damage dealt this fight */
+    int shots, hits;
+    int saves;           /* projectiles shot down */
+} Player;
+
+/* Enemy projectile flying "toward the camera": z goes 0 -> 1, and at 1 it
+ * hits the team unless shot down first. */
+typedef struct {
+    int active;
+    float sx, sy, tx, ty;   /* screen start and impact point */
+    float z, dz;            /* progress and speed (per second) */
+    float arc;              /* upward arc in pixels */
+    float r;                /* radius at z = 1 */
+    int hp, dmg;
+    u32 color;
+    float x, y, cur_r;      /* derived each frame */
+    float spin;
+} Proj;
+
+typedef struct {
+    float x, y, vx, vy, life, max_life, size, grav;
+    u32 color;
+} Particle;
+
+typedef struct {
+    float x, y, t;
+    u32 color;
+    char msg[16];
+} Popup;
+
+typedef struct {
+    float x, y, r, t;
+} Splat;
+
+typedef enum { ST_TITLE, ST_INTRO, ST_FIGHT, ST_DEFEAT, ST_WIN, ST_GAMEOVER } State;
+
+struct Game {
+    State state;
+    float state_t;
+    float time;            /* global animation clock */
+    Player pl[MAX_PLAYERS];
+    int num_players;
+
+    int select;            /* boss-select index; == BOSS_COUNT means BOSS RUSH */
+    int rush;              /* playing all implemented bosses in order */
+    int rush_index;
+    const BossDef *boss;
+    int boss_hp, boss_hp_max;
+    int boss_dead;
+    float boss_hit_flash;
+    float fight_time;
+
+    int team_hp;
+    float team_flash, shake;
+    int paused;
+
+    Proj proj[MAX_PROJ];
+    Particle parts[MAX_PARTS];
+    Popup pops[MAX_POPUPS];
+    Splat splats[MAX_SPLATS];
+
+    char banner[48];       /* big centered message (phase changes etc.) */
+    float banner_t;
+};
+
+/* Helpers bosses may call */
+float frand(float a, float b);
+float clampf(float v, float a, float b);
+float lerpf(float a, float b, float t);
+float boss_hp_frac(Game *g);
+void game_damage_boss(Game *g, int player, int amount, float x, float y);
+void game_damage_team(Game *g, int amount, float x, float y);
+Proj *game_spawn_proj(Game *g, float sx, float sy, float tx, float ty, float dz,
+                      float arc, float r, int hp, int dmg, u32 color);
+void game_particles(Game *g, float x, float y, int n, u32 color, float speed, float size, float grav);
+void game_popup(Game *g, float x, float y, u32 color, const char *msg);
+void game_banner(Game *g, const char *msg, float secs);
+void game_shake(Game *g, float amount);
+/* nearest joined crosshair to a point (for eyes that track players) */
+int game_nearest_player(Game *g, float x, float y, float *px, float *py);
+
+
+/* Core-only (used by main.c) */
+void game_resolve_shot(Game *g, int player, float x, float y, float r, int power);
+void game_update_systems(Game *g, float dt);
+void game_clear_systems(Game *g);
+void game_draw_projectiles(Game *g);
+void game_draw_particles(Game *g);
+void game_draw_splats(Game *g);
+
+#endif

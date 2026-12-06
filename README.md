@@ -1,0 +1,144 @@
+# Boss Rush Wii
+
+A family co-op boss rush for the Nintendo Wii, played through the Homebrew Channel.
+Up to 4 players point their Wii Remotes at the TV and shoot giant bosses together.
+This first prototype has one boss, **Kraken Attack**. **Mega Robot** and **Dragon King** show up on
+the boss-select screen as COMING SOON, and the code is set up so each one is a single new file.
+
+Original game by Adam Ilardi. Programmer art: everything is drawn with GRRLIB shapes at
+640x480, and the font is a generated tile sheet.
+
+![title](docs/screens/title.png)
+![fight](docs/screens/fight-phase2.png)
+
+## Controls (Wii Remote, held pointing at the TV)
+
+| Button | Action |
+| --- | --- |
+| Point | Move your crosshair (P1 blue, P2 red, P3 green, P4 yellow) |
+| A | Join on the title screen. In a fight: shoot, or hold for auto-fire |
+| B (hold, release) | Charge a big blast (about 0.8 s). It hits everything in a wide circle for 6x damage |
+| D-pad left/right | Pick a boss on the title screen (Kraken, Mega Robot, Dragon King, or BOSS RUSH = all bosses in order) |
+| D-pad (no pointer) | If the sensor bar can't see your remote, the D-pad nudges the crosshair |
+| + | Start (title), back to title (game over) |
+| - | Pause / resume |
+| HOME | Quit back to the Homebrew Channel (works on every screen) |
+
+You need the sensor bar for pointing. Every player who wants in presses A on the title screen,
+then anyone presses +.
+
+## How the Kraken fight works
+
+* The team shares one HP bar (TEAM, bottom left). The boss HP bar is at the top, with tick marks at the phase changes.
+* **Eyes** are the big weak spot (they have a pulsing yellow ring). Each eye takes a set number of hits, then
+  shuts for a few seconds and the boss takes bonus damage ("OUCH!").
+* **Tentacle tips** (glowing green) are weak spots too. Before a tentacle attacks, it rears up, flashes red, and
+  shows a red warning zone. A column with **!** means a slam is coming; a band with arrows means a sweep.
+  Shoot the tip enough during the warning and you **BLOCK** the attack: the tentacle retreats and the boss takes big
+  damage. After an attack lands, the tip lies there flashing **WEAK!** and takes double damage.
+* **Ink blobs** shoot out of the beak and fly at the screen. Shoot them ("POP!") before they splat the team.
+  A splat also smears ink over part of the screen for a moment.
+* Phases: 1 (above 60%), 2 **ENRAGED** (60% and below, sweeps, ink volleys, double attacks), 3 **LAST STAND** (25% and below).
+* Boss HP scales with player count. The results screen shows damage, accuracy, saves (blobs popped) and an MVP.
+* Remotes rumble when the team gets hit.
+
+## Install on the Wii
+
+1. Unzip `boss-rush-wii-sd.zip` onto the **root** of the SD card, so you end up with:
+   ```
+   SD:/apps/bossrush/boot.dol
+   SD:/apps/bossrush/meta.xml
+   SD:/apps/bossrush/icon.png
+   ```
+2. Put the card in the Wii, open the Homebrew Channel, and pick **Boss Rush**.
+3. You can also send a fresh build over Wi-Fi with `wiiload boot.dol` while the Homebrew Channel is open
+   (set `WIILOAD=tcp:<wii-ip>` first).
+
+## Build
+
+The toolchain is devkitPro (devkitPPC + libogc) plus GRRLIB, which is built from source.
+
+```bash
+# Debian/Ubuntu: devkitPro pacman
+wget https://apt.devkitpro.org/install-devkitpro-pacman && sudo bash install-devkitpro-pacman
+sudo dkp-pacman -S --needed wii-dev ppc-libpng ppc-freetype ppc-libjpeg-turbo libfat-ogc
+export DEVKITPRO=/opt/devkitpro DEVKITPPC=/opt/devkitpro/devkitPPC
+
+# GRRLIB (installs into $DEVKITPRO/portlibs/wii)
+git clone https://github.com/GRRLIB/GRRLIB.git && sudo -E make -C GRRLIB/GRRLIB clean all install
+
+# Game
+python3 tools/make_assets.py      # only if you change the font/icon generator (needs Pillow)
+tools/build.sh                    # -> dist/boot.dol, dist/boss-rush-demo.dol, ../boss-rush-wii-sd.zip
+# or just: make            (-> boss-rush.dol)
+```
+
+Build flavors (via `EXTRA_CFLAGS`):
+
+* default: the real game (`boot.dol`).
+* `make EXTRA_CFLAGS=-DAUTOPLAY`: demo build. Two bot players join and fight by themselves. Used for emulator testing.
+* `make EXTRA_CFLAGS=-DINPUT_DEBUG`: shows raw Wii Remote button bits on the title screen.
+
+### Testing in Dolphin (headless)
+
+`tools/dolphin_test.sh <dol> <seconds> <interval> <out-prefix>` boots a .dol in Dolphin under Xvfb and saves
+screenshots (needs `dolphin-emu`, `xvfb`, `imagemagick`). For real input, Dolphin's emulated Wii Remote can map
+IR to the mouse cursor and buttons to mouse clicks, and you drive it with `xdotool`.
+
+Note: pressing HOME inside Dolphin shows an "unknown instruction" error. That's expected when you boot a .dol
+directly, because there is no Homebrew Channel to return to. On the real Wii, `exit(0)` goes back to the HBC.
+
+## Code layout
+
+```
+source/
+  main.c         video/input setup, screen state machine (title, intro, fight, defeat, win, game over), HUD, menus
+  game.h         shared types + the BossDef interface
+  game.c         systems every boss shares: shots, enemy projectiles, particles, popups, ink splats, damage
+  gfx.c/.h       drawing helpers (text, gradients, thick lines, rings, bars)
+  bosses.c       BOSS_TABLE: boss order for boss-select and BOSS RUSH
+  boss_kraken.c  the Kraken
+data/font.png    generated tile font (tools/make_assets.py)
+sd/apps/bossrush meta.xml + icon.png for the Homebrew Channel (boot.dol is copied in by tools/build.sh)
+```
+
+## Adding a boss
+
+1. Create `source/boss_robot.c` and fill in a `BossDef`:
+   ```c
+   const BossDef BOSS_MEGA_ROBOT = {
+       .name = "MEGA ROBOT", .tagline = "Giant mechanical menace", .implemented = 1,
+       .base_hp = 400, .hp_per_extra_player = 180,
+       .init = robot_init,           // reset your static state
+       .update = robot_update,       // animate + attack; also runs while g->boss_dead (death animation)
+       .draw_back = robot_draw_back, // arena background
+       .draw_boss = robot_draw_boss, // body
+       .draw_front = robot_draw_front, // foreground + limbs in front + attack warnings
+       .shoot = robot_shoot,         // return HIT_WEAK / HIT_ARMOR / HIT_NONE
+       .demo_target = robot_target,  // optional, for the AUTOPLAY demo
+   };
+   ```
+2. In `bosses.c`, delete the placeholder `BOSS_MEGA_ROBOT`, add `extern const BossDef BOSS_MEGA_ROBOT;`,
+   and leave it in `BOSS_TABLE`. The Makefile picks up every `.c` file in `source/` on its own.
+3. Use the shared helpers instead of writing your own:
+   * `game_damage_boss(g, player, amount, x, y)`: call it from `shoot()` when a weak point is hit. It handles HP, popups, credit, and death.
+   * `game_spawn_proj(g, sx, sy, tx, ty, speed, arc, radius, hp, dmg, color)`: something that flies at the screen and
+     hurts the team when it arrives unless someone shoots it. Fireballs, missiles, and so on.
+   * `game_damage_team(...)` for melee hits, plus `game_particles`, `game_popup`, `game_banner`, `game_shake`, and `game_nearest_player`.
+   * `boss_hp_frac(g)` tells you which phase you're in.
+
+The game owns players, shots, projectiles, the HP bars, phase banners, results, and BOSS RUSH sequencing.
+In BOSS RUSH the team heals 30 between bosses.
+
+## Tuning
+
+The Kraken's numbers are at the top of `boss_kraken.c`: attack interval, telegraph time, ink volley size and speed
+per phase, tip HP, and `DMG_SLAM` / `DMG_SWEEP` / `DMG_INK`. Boss HP is in the `BossDef`, and team HP is
+`TEAM_HP_MAX` in `game.h`. In Dolphin, two accurate bots beat the Kraken in about 35 s with roughly half the team HP
+left, so a real family will take longer.
+
+## Known gaps
+
+* No sound or music yet.
+* Only tested in Dolphin, not yet on real hardware with real Wii Remotes and a sensor bar.
+* Programmer art only. No difficulty select. No widescreen mode (renders 4:3, 640x480).

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Builds boot.dol (release) and boss-rush-demo.dol (autoplay test build),
+# then packs the SD-card zip. Usage: tools/build.sh [output.zip]
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}
+export DEVKITPPC=${DEVKITPPC:-$DEVKITPRO/devkitPPC}
+export PATH=$DEVKITPRO/tools/bin:$PATH
+ZIP=${1:-$(pwd)/../boss-rush-wii-sd.zip}
+mkdir -p dist
+make clean >/dev/null
+make EXTRA_CFLAGS=-DAUTOPLAY
+cp boss-rush.dol dist/boss-rush-demo.dol
+make clean >/dev/null
+make
+cp boss-rush.dol dist/boot.dol
+cp boss-rush.dol sd/apps/bossrush/boot.dol
+rm -f "$ZIP"
+(cd sd && zip -r -X "$ZIP" apps/bossrush/boot.dol apps/bossrush/meta.xml apps/bossrush/icon.png)
+echo "built: dist/boot.dol dist/boss-rush-demo.dol $ZIP"

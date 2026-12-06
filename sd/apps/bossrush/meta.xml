@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<app version="1">
+  <name>Boss Rush</name>
+  <coder>Adam Ilardi</coder>
+  <version>0.1</version>
+  <release_date>20261206</release_date>
+  <short_description>Family co-op Wii Remote boss shooter</short_description>
+  <long_description>Up to 4 players point their Wii Remotes at the TV to blast giant bosses together. Press A to join on the title screen, + to start. A shoots (hold for auto-fire), hold B to charge a big blast. Shoot the Kraken's eyes and glowing tentacle tips, block telegraphed slams, and pop ink blobs before they hit the team. HOME returns to the Homebrew Channel.</long_description>
+</app>
