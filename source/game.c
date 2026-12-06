@@ -206,6 +206,7 @@ void game_draw_projectiles(Game *g) {
         float r = p->cur_r;
         /* danger ring grows as it approaches */
         if (p->z > 0.55f) ring(p->x, p->y, r + 6 + 4 * sinf(g->time * 20), col_alpha(0xFF3030FF, (p->z - 0.55f) * 2), 3);
+        if (p->kind && g->boss && g->boss->draw_proj) { g->boss->draw_proj(g, p); continue; }
         disc(p->x + r * 0.15f, p->y + r * 0.2f, r, 0x00000060);
         disc(p->x, p->y, r, p->color);
         for (int k = 0; k < 4; k++) {

@@ -8,9 +8,10 @@ Up to 4 players point their Wii Remotes at the TV and shoot giant bosses togethe
 | --- | --- |
 | **Kraken Attack** - giant sea monster rising from a stormy ocean | playable |
 | **Megajaw: Fountain Fury** - giant great white at the Unisphere in Flushing Meadows-Corona Park, Queens | playable |
+| **Old Man Grindz: Dead Wheels** - zombie skate session at the Flushing Meadows skatepark, Queens | playable |
 | **Mega Robot** - giant mechanical menace | COMING SOON |
 | **Dragon King** - fantasy fire-breathing finale | COMING SOON |
-| **BOSS RUSH** - every finished boss in order (Kraken, then Megajaw); team heals 30 HP between bosses | playable |
+| **BOSS RUSH** - every finished boss in order (Kraken, Megajaw, Old Man Grindz); team heals 30 HP between bosses | playable |
 
 Pick one on the title screen with D-pad left/right. Each boss is a single source file
 (see [Adding a boss](#adding-a-boss)).
@@ -22,6 +23,8 @@ Original game by Adam Ilardi. Programmer art: everything is drawn with GRRLIB sh
 ![fight](docs/screens/fight-phase2.png)
 ![boss select](docs/screens/shark-select.png)
 ![megajaw breach](docs/screens/shark-breach.png)
+![skatepark horde](docs/screens/skate-horde.png)
+![grindz slam](docs/screens/skate-boss-attack.png)
 
 ## Controls (Wii Remote, held pointing at the TV)
 
@@ -30,7 +33,7 @@ Original game by Adam Ilardi. Programmer art: everything is drawn with GRRLIB sh
 | Point | Move your crosshair (P1 blue, P2 red, P3 green, P4 yellow) |
 | A | Join on the title screen. In a fight: shoot, or hold for auto-fire |
 | B (hold, release) | Charge a big blast (about 0.8 s). It hits everything in a wide circle for 6x damage |
-| D-pad left/right | Pick a boss on the title screen (Kraken, Mega Robot, Dragon King, or BOSS RUSH = all bosses in order) |
+| D-pad left/right | Pick a boss on the title screen (Kraken, Megajaw, Old Man Grindz, Mega Robot, Dragon King, or BOSS RUSH = all finished bosses in order) |
 | D-pad (no pointer) | If the sensor bar can't see your remote, the D-pad nudges the crosshair |
 | + | Start (title), back to title (game over) |
 | - | Pause / resume |
@@ -77,6 +80,34 @@ left, the tennis stadium's white roof behind, and a bright blue sky with clouds.
   soaked. A soaked crosshair can't shoot for a moment. Aim away from the column before it erupts.
 * Boss HP scales with player count, and the bite meter scales too.
 
+## How the Old Man Grindz fight works
+
+The arena is the Flushing Meadows skatepark: a wide light-gray concrete plaza with two ledge boxes (dark coping), a
+4-step stair set with black handrails, a manual pad and a kicker, a long concrete bank across the back with bleacher
+steps and rails on the left, then a black railing fence, big sycamores, lampposts and a partly cloudy sky.
+
+* **The horde:** goofy (not gory) zombie riders roll in from the sides or drop in off the bank. Mostly old-timers: a
+  grandpa on a longboard, a grandma on a red mobility-style kick scooter with a basket, a cardigan guy on a skateboard.
+  Also adult men and women on skateboards and BMX bikes, and small, fast kid zombies on scooters. Each type has its own
+  height, colors and ride. They grind the ledges and manual pad (sparks) and launch off the stairs and the kicker.
+* **Knock them off:** shoot a rider and they tumble off their ride. Old-timers take 3 hits, adults 2, kids 1, and an
+  **airborne rider (yellow ring) goes down in one hit** ("AIR KO!") for bonus boss damage. Every rider knocked off hurts
+  the boss a little. A rider who reaches the front costs the team 3 HP.
+* **Thrown skatecraft:** some riders throw their skateboard, BMX wheel or scooter handlebar spinning at the screen
+  ("YEET!"). Pop it like the Kraken's ink.
+* **Old Man Grindz** (white tuft, beard, glasses, red sweatband, maroon cardigan, a huge blue longboard with flames)
+  cruises in front of the bank. Weak points: his **head** (yellow ring) and the board's two **wheels** (orange rings, with
+  HP bars). Break a wheel and he **WOBBLE**s, stunned, for bonus damage; it grows back after a few seconds.
+  * **Big board throw:** he lifts a giant spare board overhead while a red target marker closes in, then throws it
+    ("HEADS UP!"). It takes several hits to shoot down and costs 12 HP if it lands. In phase 3 he throws two.
+  * **Bank-launch slam:** he rolls up the bank and launches high over a flashing red landing zone. While he's in the air
+    he takes **double damage**: fill the **BAIL HIM!** meter and he bails with a comedic spin and lies stunned (big bonus
+    damage). If not, **SLAM** costs 16 HP.
+  * **Skate sesh:** he whistles ("TWEEET!") and a pack of riders drops in off the bank.
+* **Phases:** 1 (above 60%), 2 **GNARLY!** (60% and below: faster, more riders, more slams), 3 **DEAD MAN'S SESSION!**
+  (25% and below: double board throws, bigger packs, more throwers).
+* Boss HP, rider count and the bail meter scale with player count.
+
 ## Install on the Wii
 
 1. Unzip `boss-rush-wii-sd.zip` onto the **root** of the SD card, so you end up with:
@@ -112,8 +143,8 @@ Build flavors (via `EXTRA_CFLAGS`):
 
 * default: the real game (`boot.dol`).
 * `make EXTRA_CFLAGS=-DAUTOPLAY`: demo build. Two bot players join and fight by themselves. Used for emulator testing.
-  `-DAUTOPLAY_BOSS=<index>` picks the boss (0 Kraken, 1 Megajaw, 4 = BOSS RUSH). `tools/build.sh` makes all three
-  (`dist/boss-rush-demo.dol`, `-megajaw.dol`, `-rush.dol`).
+  `-DAUTOPLAY_BOSS=<index>` picks the boss (0 Kraken, 1 Megajaw, 2 Old Man Grindz, 5 = BOSS RUSH). `tools/build.sh`
+  makes all four (`dist/boss-rush-demo.dol`, `-megajaw.dol`, `-grindz.dol`, `-rush.dol`).
 * `make EXTRA_CFLAGS=-DINPUT_DEBUG`: shows raw Wii Remote button bits on the title screen.
 
 ### Testing in Dolphin (headless)
@@ -143,6 +174,7 @@ source/
   bosses.c       BOSS_TABLE: boss order for boss-select and BOSS RUSH
   boss_kraken.c  the Kraken
   boss_megajaw.c Megajaw: Fountain Fury (also owns the hammerhead minions and geysers)
+  boss_grindz.c  Old Man Grindz: Dead Wheels (owns the zombie riders, skatepark obstacles and thrown-item art)
 data/font.png    generated tile font (tools/make_assets.py)
 sd/apps/bossrush meta.xml + icon.png for the Homebrew Channel (boot.dol is copied in by tools/build.sh)
 ```
@@ -174,9 +206,16 @@ sd/apps/bossrush meta.xml + icon.png for the Homebrew Channel (boot.dol is copie
 
 The game owns players, shots, projectiles, the HP bars, phase banners, results, and BOSS RUSH sequencing.
 In BOSS RUSH the team heals 30 between bosses. A spawned projectile can carry a custom "landed" splash color: set `p->splat` on the `Proj` returned by
-`game_spawn_proj` (Megajaw uses water; 0 keeps the dark Kraken ink).
+`game_spawn_proj` (Megajaw uses water; 0 keeps the dark Kraken ink). To draw a projectile your own way (Grindz's spinning
+boards, wheels and handlebars), set `p->kind` to a nonzero value and give your `BossDef` a `.draw_proj` function. The game
+still draws the red "about to land" ring and handles hits.
 
 ## Tuning
+
+Old Man Grindz's numbers are at the top of `boss_grindz.c`: rider types (height, colors, ride, hits, speed) and spawn
+weights, obstacle footprints, per-phase attack interval, throw telegraph, slam hang time, rider rate/cap, thrower chance,
+item speed and skate-sesh size, plus `DMG_*`, `SLAM_NEED_*` and the weak-point damages. With 2 accurate bots he takes
+about 42 s and leaves roughly 55 HP on average (`tools/sim.sh 2 200 2`).
 
 Megajaw's numbers are at the top of `boss_megajaw.c`: per-phase circle/telegraph/breach/bite times, hammerhead rate and
 cap, spit chance and spout speed, `DMG_BITE`, `BITE_NEED_*`, the weak-point damages and `HAM_KILL_DMG`. Use `tools/sim.sh`

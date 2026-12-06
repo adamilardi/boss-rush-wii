@@ -2,8 +2,8 @@
 <app version="1">
   <name>Boss Rush</name>
   <coder>Adam Ilardi</coder>
-  <version>0.2</version>
+  <version>0.3</version>
   <release_date>20261206</release_date>
   <short_description>Family co-op Wii Remote boss shooter</short_description>
-  <long_description>Up to 4 players point their Wii Remotes at the TV to blast giant bosses together. Press A to join on the title screen, D-pad left/right to pick a boss, + to start. A shoots (hold for auto-fire), hold B to charge a big blast. KRAKEN ATTACK: shoot the Kraken's eyes and glowing tentacle tips, block telegraphed slams, and pop ink blobs. MEGAJAW: FOUNTAIN FURY (new): a giant great white breaches around the Unisphere in Queens. Shoot its eye, gills and open mouth, stop its bite lunge, shoot hammerhead minions in mid-air, pop their waterspouts, and dodge the geysers. BOSS RUSH plays them in a row. HOME returns to the Homebrew Channel.</long_description>
+  <long_description>Up to 4 players point their Wii Remotes at the TV to blast giant bosses together. Press A to join on the title screen, D-pad left/right to pick a boss, + to start. A shoots (hold for auto-fire), hold B to charge a big blast. KRAKEN ATTACK: shoot the Kraken's eyes and glowing tentacle tips, block telegraphed slams, and pop ink blobs. MEGAJAW: FOUNTAIN FURY: a giant great white breaches around the Unisphere in Queens. Shoot its eye, gills and open mouth, stop its bite lunge, shoot hammerhead minions in mid-air, pop their waterspouts, and dodge the geysers. OLD MAN GRINDZ: DEAD WHEELS (new): a zombie skate session at the Flushing Meadows skatepark. Knock goofy zombie skaters, BMX riders and scooter kids off their rides (airborne riders go down in one hit) before they reach you, pop the boards, wheels and handlebars they throw, and take down the zombie skate legend by shooting his head and board wheels. Shoot down his giant board throw and bail him out of his bank-launch slam. BOSS RUSH plays all three in a row. HOME returns to the Homebrew Channel.</long_description>
 </app>

@@ -11,6 +11,7 @@
 #define TEAM_HP_MAX 100
 
 typedef struct Game Game;
+typedef struct Proj Proj;
 
 /* ---------------------------------------------------------------------------
  * Boss interface. Every boss is one BossDef in its own boss_*.c file, listed
@@ -37,6 +38,8 @@ typedef struct BossDef {
     /* Optional: a point worth shooting (used by demo/attract autoplay).
      * Return 0 if nothing is targetable right now. */
     int (*demo_target)(Game *g, int which, float *x, float *y);
+    /* Optional: custom look for projectiles with kind > 0 (thrown boards...). */
+    void (*draw_proj)(Game *g, const Proj *p);
 } BossDef;
 
 enum { HIT_NONE = 0, HIT_WEAK = 1, HIT_ARMOR = 2 };
@@ -61,7 +64,7 @@ typedef struct {
 
 /* Enemy projectile flying "toward the camera": z goes 0 -> 1, and at 1 it
  * hits the team unless shot down first. */
-typedef struct {
+struct Proj {
     int active;
     float sx, sy, tx, ty;   /* screen start and impact point */
     float z, dz;            /* progress and speed (per second) */
@@ -72,7 +75,8 @@ typedef struct {
     float x, y, cur_r;      /* derived each frame */
     float spin;
     u32 splat;              /* color of the splat when it lands (0 = ink) */
-} Proj;
+    int kind;               /* 0 = default blob; >0 = boss-drawn (BossDef.draw_proj) */
+};
 
 typedef struct {
     float x, y, vx, vy, life, max_life, size, grav;
