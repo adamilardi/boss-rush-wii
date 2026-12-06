@@ -221,6 +221,18 @@ In BOSS RUSH the team heals 30 between bosses. A spawned projectile can carry a 
 boards, wheels and handlebars), set `p->kind` to a nonzero value and give your `BossDef` a `.draw_proj` function. The game
 still draws the red "about to land" ring and handles hits.
 
+## How the art and animation were made
+
+Boss Rush was built by an AI assistant (Grok Bot), working with Adam Ilardi, who directed the game.
+
+- **Art:** every boss, rider, projectile and background was generated with Grok Imagine. Each subject was rendered on a flat chroma-key background with one shared style prompt so everything matches. `tools/process_art.py` then cuts each sprite out, cleans the edges, scales it to its in-game size and packs per-boss texture atlases. The arenas are based on real places: the Unisphere and the skatepark in Flushing Meadows–Corona Park, Queens. The raw renders live in `art/src/`.
+- **Extra poses:** new poses (open beak, bite, throw, launch, rider push, air and wipeout) were generated from the approved base sprite as a reference, changing one pose at a time. That's the usual indie approach for keeping AI characters on-model.
+- **Animation in code:** the Wii has no Spine or DragonBones runtime, so part rigging is done by hand in `source/art.c`. Sprites are sliced into strips and bent for tentacle sway, tail wiggle and beard and cardigan sway, with follow-through and easing.
+- **Game feel:** every boss attack has a wind-up, launches and landings squash and stretch, big hits freeze the action for 40–120 ms (crosshairs keep moving and inputs are buffered), and there are particles, rumble, screen shake and HP bars that drain smoothly.
+- **Wii budget:** 16-bit textures are loaded per boss, with peak texture memory around 3.6 MB. Making full frame-by-frame cycles from AI video was ruled out for memory.
+
+The research behind these choices, with sources, is in [`docs/ANIMATION.md`](docs/ANIMATION.md).
+
 ## Art pipeline
 
 1. Each subject is generated with Grok Imagine on a flat chroma background (green, magenta, cyan or yellow, whichever
