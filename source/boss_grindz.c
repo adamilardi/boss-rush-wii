@@ -138,135 +138,17 @@ static void pp(const Pose *p, float lx, float ly, float *ox, float *oy) {
     *ox = p->x + p->dir * p->sc * (lx * p->c - ly * p->s);
     *oy = p->y + p->sc * (lx * p->s + ly * p->c);
 }
-static void pline(const Pose *p, float ax, float ay, float bx, float by, float w, u32 col) {
-    float x1, y1, x2, y2;
-    pp(p, ax, ay, &x1, &y1); pp(p, bx, by, &x2, &y2);
-    thick_line(x1, y1, x2, y2, w * p->sc, col);
-}
-static void pdisc(const Pose *p, float lx, float ly, float r, u32 col) {
-    float x, y;
-    pp(p, lx, ly, &x, &y);
-    disc(x, y, r * p->sc, col);
-}
-static void pring(const Pose *p, float lx, float ly, float r, u32 col, int th) {
-    float x, y;
-    pp(p, lx, ly, &x, &y);
-    ring(x, y, r * p->sc, col, th);
-}
-static void ptri(const Pose *p, float ax, float ay, float bx, float by, float cx, float cy, u32 col) {
-    guVector v[3];
-    float x, y;
-    pp(p, ax, ay, &x, &y); v[0] = (guVector){x, y, 0};
-    pp(p, bx, by, &x, &y); v[1] = (guVector){x, y, 0};
-    pp(p, cx, cy, &x, &y); v[2] = (guVector){x, y, 0};
-    u32 c[3] = {col, col, col};
-    GRRLIB_NGoneFilled(v, c, 3);
-}
 static Pose mkpose(float x, float y, float ang, float sc, float dir) { return (Pose){x, y, cosf(ang), sinf(ang), sc, dir}; }
 
 /* ------------------------------------------------------------- drawing kit */
 static float deck_height(int v) {
-    switch (v) { case V_BMX: return 12; case V_MOBILITY: return 9; case V_LONGBOARD: return 7; case V_SCOOTER: return 5; default: return 6; }
+    switch (v) { case V_BMX: return 12; case V_MOBILITY: return 9; case V_LONGBOARD: return 8; case V_SCOOTER: return 5; default: return 6; }
 }
 
-static void draw_vehicle(const Pose *p, int v, u32 col, int wheels_ok_mask) {
-    u32 wheel = 0xF0E6B0FF, metal = 0xC8CED6FF, black = 0x1C1C1CFF;
-    switch (v) {
-    case V_BOARD:
-        pline(p, -17, -4, 17, -4, 3.5f, col);
-        pline(p, 17, -4, 21, -7.5f, 3, col);
-        pline(p, -17, -4, -21, -7.5f, 3, col);
-        pline(p, -11, -3, -11, -1, 2, metal); pline(p, 11, -3, 11, -1, 2, metal);
-        pdisc(p, -11, -1, 2.6f, wheel); pdisc(p, 11, -1, 2.6f, wheel);
-        break;
-    case V_LONGBOARD:
-        pline(p, -26, -5, 26, -5, 4.5f, col);
-        pline(p, -24, -5.8f, 24, -5.8f, 1.2f, 0xFFFFFF60);
-        pline(p, -18, -3, -18, -1.5f, 2.5f, metal); pline(p, 18, -3, 18, -1.5f, 2.5f, metal);
-        if (wheels_ok_mask & 1) pdisc(p, -18, -1.5f, 3.4f, wheel);
-        if (wheels_ok_mask & 2) pdisc(p, 18, -1.5f, 3.4f, wheel);
-        break;
-    case V_BMX:
-        for (int s = -1; s <= 1; s += 2) {
-            pring(p, s * 15, -10, 10, black, 3);
-            pline(p, s * 15 - 7, -10, s * 15 + 7, -10, 0.8f, metal);
-            pline(p, s * 15, -17, s * 15, -3, 0.8f, metal);
-        }
-        pline(p, -15, -10, -3, -12, 2.5f, col);
-        pline(p, -3, -12, -5, -26, 2.5f, col);
-        pline(p, -5, -26, 10, -24, 2.5f, col);
-        pline(p, -3, -12, 10, -24, 2.5f, col);
-        pline(p, 10, -24, 15, -10, 2.5f, col);
-        pline(p, 10, -24, 11, -31, 2, metal);
-        pline(p, 8, -31, 14, -32, 2.2f, black);
-        pline(p, -9, -27, -2, -27, 2.5f, black);
-        break;
-    case V_SCOOTER:
-        pline(p, -11, -3, 9, -3, 3, col);
-        pdisc(p, -11, -1.5f, 2.6f, 0xFFFFFFFF); pdisc(p, 11, -1.5f, 2.6f, 0xFFFFFFFF);
-        pline(p, 10, -3, 12, -32, 2, metal);
-        pline(p, 9, -32, 15, -32, 2.5f, black);
-        break;
-    case V_MOBILITY:
-        pline(p, -15, -6, 13, -6, 6, col);
-        pdisc(p, -13, -2, 3.8f, black); pdisc(p, 11, -2, 3.8f, black); pdisc(p, -1, -2, 3, black);
-        pline(p, 12, -6, 15, -30, 3, metal);
-        pline(p, 14, -27, 23, -27, 8, 0xC89A50FF);
-        pline(p, 14, -24, 23, -24, 1, 0x8A6A30FF);
-        pline(p, 11, -33, 18, -33, 3, black);
-        break;
-    }
-}
-
-enum { ARMS_FORWARD, ARMS_UP, ARMS_FLAIL };
-/* A goofy zombie standing with feet at the pose origin, 70 units tall. */
-static void draw_zombie(const Pose *p, const RiderType *ty, int arms, float t, int is_boss) {
-    u32 dark = 0x202020FF;
-    if (ty->hair_style == HAIR_LONG) pline(p, 2, -64, -3, -46, 8, ty->hair);
-    /* legs (knees a bit bent) */
-    pline(p, 0, -30, -3, -15, 6, ty->pants); pline(p, -3, -15, -4, 0, 5.5f, ty->pants);
-    pline(p, 1, -30, 6, -15, 6, ty->pants); pline(p, 6, -15, 5, 0, 5.5f, ty->pants);
-    pline(p, -6, 0, 0, 0, 3, dark); pline(p, 3, 0, 9, 0, 3, dark);
-    if (ty->skirt) ptri(p, -10, -14, 12, -14, 1, -40, ty->pants);
-    /* back arm */
-    if (arms == ARMS_FORWARD) { pline(p, 2, -47, 14, -45, 5, col_lerp(ty->shirt, BLACK, 0.25f)); pline(p, 14, -45, 24, -43, 4, col_lerp(ty->skin, BLACK, 0.2f)); }
-    /* torso */
-    pline(p, 0, -30, 4, -52, 15, ty->shirt);
-    if (ty->cardigan) { pline(p, 4, -32, 7, -51, 1.5f, col_lerp(ty->shirt, WHITE, 0.3f)); pdisc(p, 6, -45, 1.3f, 0xF0E0C0FF); pdisc(p, 5.5f, -39, 1.3f, 0xF0E0C0FF); }
-    /* front arm */
-    if (arms == ARMS_FORWARD) {
-        float wob = sinf(t * 6) * 1.5f;
-        pline(p, 4, -50, 16, -49 + wob, 5, ty->shirt);
-        pline(p, 16, -49 + wob, 27, -47 + wob, 4, ty->skin);
-        pdisc(p, 28, -47 + wob, 2.6f, ty->skin);
-    } else if (arms == ARMS_UP) {
-        pline(p, 3, -50, 6, -66, 5, ty->shirt); pline(p, 6, -66, 9, -80, 4, ty->skin);
-        pline(p, 5, -50, 14, -64, 5, ty->shirt); pline(p, 14, -64, 18, -80, 4, ty->skin);
-    } else {
-        float a = sinf(t * 18) * 10;
-        pline(p, 4, -50, 18, -62 + a, 4.5f, ty->shirt); pline(p, 2, -50, -12, -60 - a, 4.5f, ty->shirt);
-    }
-    /* head */
-    if (ty->hair_style == HAIR_SHORT || ty->hair_style == HAIR_LONG) pdisc(p, 5, -64.5f, 9.6f, ty->hair);
-    pdisc(p, 7.5f, -62, 9, ty->skin);
-    pline(p, 2, -58, 4, -55, 1.2f, 0x5A7A4AFF); /* stitch */
-    if (ty->hair_style == HAIR_TUFT) { pdisc(p, -1, -66, 3.5f, ty->hair); pdisc(p, 2, -70, 3, ty->hair); pdisc(p, 9, -71, 2.5f, ty->hair); }
-    if (ty->hair_style == HAIR_BUN) { pdisc(p, -2, -69, 5.5f, ty->hair); pdisc(p, 6, -70, 7, ty->hair); }
-    if (ty->hair_style == HAIR_CAP) { pdisc(p, 7, -67, 8.5f, ty->hair); pline(p, 9, -68, 20, -67, 3, ty->hair); }
-    /* goofy eyes: one big, one small */
-    pdisc(p, 10, -64, 2.8f, WHITE); pdisc(p, 14.5f, -63, 3.6f, WHITE);
-    float lk = sinf(t * 3 + p->x) * 0.8f;
-    pdisc(p, 10.5f + lk, -64, 1.1f, dark); pdisc(p, 15 + lk, -62.5f, 1.4f, dark);
-    if (ty->glasses || is_boss) { pring(p, 10, -64, 3.8f, 0x303030FF, 1); pring(p, 14.5f, -63, 4.6f, 0x303030FF, 1); }
-    pline(p, 9, -57, 15.5f, -58, 1.6f, 0x4A1A1AFF);
-    pdisc(p, 12, -57.2f, 1.1f, WHITE); /* one tooth */
-    if (is_boss) {
-        pdisc(p, 10, -55, 5.5f, 0xF2F2F2FF);                  /* beard */
-        pline(p, 0, -68, 15, -69, 2.5f, 0xE03030FF);          /* sweatband */
-        pdisc(p, 10, -64, 2.8f, WHITE); pdisc(p, 14.5f, -63, 3.6f, WHITE);
-        pdisc(p, 10.5f + lk, -64, 1.1f, 0xC02020FF); pdisc(p, 15 + lk, -62.5f, 1.4f, 0xC02020FF);
-    }
-}
+/* rider sprites, same order as TYPES */
+static const int RIDER_SPR[] = {SPR_R_GRANDPA, SPR_R_GRANDMA, SPR_R_CARDIGAN, SPR_R_BMX_MAN,
+                                SPR_R_SKATE_WOMAN, SPR_R_BMX_WOMAN, SPR_R_KID_CAP, SPR_R_KID_PIGTAILS};
+#define WHEEL_LX 20.0f   /* board wheels in the painted deck sprite */
 
 /* ------------------------------------------------------------------ riders */
 static int obstacle_at(float x, float y) {
@@ -403,32 +285,27 @@ static void rider_center(const Rider *r, float *x, float *y) {
 }
 
 static void draw_rider(Game *g, Rider *r) {
-    const RiderType *ty = &TYPES[r->type];
+    (void)g;
     float sc = rider_scale(r);
-    float dh = deck_height(ty->vehicle);
-    ellipse(r->x, r->y + 1, 22 * sc, 5 * sc, 0x00000040); /* shadow */
+    int id = RIDER_SPR[r->type];
+    ellipse(r->x, r->y + 1, 24 * sc, 5 * sc, 0x00000048); /* shadow */
     if (r->state == R_TUMBLE) {
-        Pose vp = mkpose(r->ride_x, r->ride_y, r->ride_rot, sc, r->dir);
-        draw_vehicle(&vp, ty->vehicle, ty->ride, 3);
-        Pose fp = mkpose(r->x, r->y - r->z - 30 * sc, r->tum_rot, sc, r->dir);
-        fp.y += 30 * sc * fp.c; /* rotate roughly about the hips */
-        Pose body = mkpose(r->x - r->dir * 30 * sc * fp.s, r->y - r->z - 30 * sc + 30 * sc * fp.c, r->tum_rot, sc, r->dir);
-        draw_zombie(&body, ty, ARMS_FLAIL, B.t, 0);
+        float cx = r->x, cy = r->y - r->z - 40 * sc, a = r->tum_rot * -r->dir, sn = sinf(a), cs = cosf(a);
+        float ax = cx - r->dir * 40 * sc * sn, ay = cy + 40 * sc * cs;
+        spr(id, ax, ay, sc, r->dir, a, WHITE);
         if (r->t < 1.0f)
             for (int k = 0; k < 3; k++) {
-                float a = B.t * 6 + k * 2.1f;
-                disc(r->x + cosf(a) * 16 * sc, r->y - r->z - 80 * sc + sinf(a) * 5 * sc, 3 * sc, 0xFFE040FF);
+                float an = B.t * 6 + k * 2.1f;
+                spr(SPR_SPARK, r->x + cosf(an) * 18 * sc, r->y - r->z - 86 * sc + sinf(an) * 5 * sc, 5 * sc, 1, an, 0xFFE040FF);
             }
         return;
     }
-    float tilt = r->z > 4 ? -0.25f * (r->vz > 0 ? 1 : -0.6f) : 0;
-    Pose vp = mkpose(r->x, r->y - r->z, tilt, sc, r->dir);
-    draw_vehicle(&vp, ty->vehicle, ty->ride, 3);
-    float bob = sinf(B.t * 7 + r->wob) * 0.8f;
-    Pose fp = mkpose(r->x - r->dir * (ty->vehicle == V_BMX ? 1 : (ty->vehicle == V_SCOOTER || ty->vehicle == V_MOBILITY ? 6 : 0)) * sc,
-                     r->y - r->z - (dh + bob) * sc, tilt * 0.5f + 0.12f, sc, r->dir);
-    if (r->hurt > 0) { RiderType t2 = *ty; t2.shirt = WHITE; t2.skin = 0xE0FFE0FF; draw_zombie(&fp, &t2, ARMS_FORWARD, B.t, 0); }
-    else draw_zombie(&fp, ty, ARMS_FORWARD, B.t, 0);
+    float tilt = r->z > 4 ? -0.22f * (r->vz > 0 ? 1 : -0.6f) : 0;
+    float bob = 1 + 0.025f * sinf(B.t * 7 + r->wob);
+    float k = sc / SPRITES[id].ppu;
+    (void)k;
+    spr_xy(id, r->x, r->y - r->z, r->dir * sc, sc * bob, tilt * r->dir, WHITE);
+    if (r->hurt > 0) spr_sil(id, r->x, r->y - r->z, sc, r->dir, tilt, 0xFFFFFFB0);
     if (r->z > 6) { /* airborne = vulnerable */
         float cx, cy;
         rider_center(r, &cx, &cy);
@@ -437,7 +314,6 @@ static void draw_rider(Game *g, Rider *r) {
 }
 
 /* -------------------------------------------------------------------- boss */
-static const RiderType GRINDZ = {70, 0x9CC08AFF, 0x8A2A3AFF, 0x9A8A60FF, 0xF0F0F0FF, 0x1E5FD0FF, HAIR_TUFT, V_LONGBOARD, 0, 1, 0, 1, 0};
 
 static float boss_scale(void) {
     if (B.state == B_LAUNCH || B.state == B_HANG || B.state == B_DROP || B.state == B_BAIL) return 2.4f;
@@ -456,12 +332,13 @@ static void boss_weak(float *hx, float *hy, float wx[2], float wy[2]) {
     Pose p = boss_pose();
     float dh = deck_height(V_LONGBOARD);
     Pose fp = p; fp.y -= dh * p.sc * p.c; fp.x += p.dir * dh * p.sc * p.s;
-    pp(&fp, 7.5f, -62, hx, hy);
-    pp(&p, -18, -1.5f, &wx[0], &wy[0]);
-    pp(&p, 18, -1.5f, &wx[1], &wy[1]);
+    pp(&fp, 2.0f, -62, hx, hy);   /* the painted head */
+    pp(&p, -WHEEL_LX, -1.5f, &wx[0], &wy[0]);
+    pp(&p, WHEEL_LX, -1.5f, &wx[1], &wy[1]);
 }
 
 static void grindz_init(Game *g) {
+    art_load_boss(ART_BOSS_GRINDZ);
     for (int i = 0; i < MAX_RIDERS; i++) B.r[i].state = R_OFF;
     B.t = 0; B.phase = 1; B.roar = 0;
     set_state(B_CRUISE, 0);
@@ -534,7 +411,7 @@ static void grindz_update(Game *g, float dt) {
         if (u >= 1) {
             float hx, hy, wx[2], wy[2];
             boss_weak(&hx, &hy, wx, wy);
-            Proj *p = game_spawn_proj(g, hx, hy - 30, B.tx, B.ty, ITEM_SPEED[B.phase] * 1.05f, 70, 52, 4 + (nplayers(g) > 2), DMG_BIGBOARD, GRINDZ.ride);
+            Proj *p = game_spawn_proj(g, hx, hy - 30, B.tx, B.ty, ITEM_SPEED[B.phase] * 1.05f, 70, 52, 4 + (nplayers(g) > 2), DMG_BIGBOARD, 0x1E5FD0FF);
             if (p) { p->kind = PK_BIGBOARD; p->splat = 0xB0A89050; }
             game_popup(g, hx, hy - 60, 0xFF8040FF, "HEADS UP!");
             if (--B.throws_left > 0) {
@@ -608,142 +485,67 @@ static void grindz_update(Game *g, float dt) {
 }
 
 /* -------------------------------------------------------------- scenery */
-static void cloud(float x, float y, float s) {
-    disc(x + 3 * s, y + 7 * s, 20 * s, 0xE2EEF8FF); disc(x + 30 * s, y + 9 * s, 22 * s, 0xE2EEF8FF);
-    disc(x, y, 20 * s, WHITE); disc(x + 26 * s, y - 8 * s, 25 * s, WHITE); disc(x + 52 * s, y, 19 * s, WHITE);
-}
-
-static void sycamore(float x, float base, float h) {
-    rect(x - 6, base - h * 0.5f, 12, h * 0.5f, 0xC9C2AEFF);
-    rect(x - 6, base - h * 0.42f, 5, 6, 0x8A8270FF); rect(x + 1, base - h * 0.3f, 4, 7, 0x8A8270FF);
-    static const float L[][3] = {{0, -0.78f, 0.30f}, {-0.26f, -0.62f, 0.24f}, {0.27f, -0.64f, 0.25f}, {-0.1f, -0.92f, 0.2f}, {0.16f, -0.86f, 0.2f}};
-    for (int i = 0; i < 5; i++) disc(x + L[i][0] * h, base + L[i][1] * h, L[i][2] * h, i % 2 ? 0x3E8E3AFF : 0x2F7A30FF);
-    disc(x - 0.08f * h, base - 0.85f * h, 0.12f * h, 0x5CAA4CFF);
-    disc(x + 0.2f * h, base - 0.7f * h, 0.1f * h, 0x5CAA4CFF);
-}
-
-static void lamppost(float x, float base, float h) {
-    rect(x - 2, base - h, 4, h, 0x2A2E34FF);
-    thick_line(x, base - h, x + 14, base - h - 4, 3, 0x2A2E34FF);
-    ellipse(x + 16, base - h - 2, 7, 3, 0xFFF2C0FF);
-}
-
 static void draw_obstacle(const Obstacle *o) {
-    u32 top = 0xC9CCCEFF, face = 0xA8ACB0FF, coping = 0x3A3E44FF, rail = 0x161616FF;
-    float x0 = o->x0, x1 = o->x1, y0 = o->y0, y1 = o->y1, h = o->h * persp((y0 + y1) / 2);
+    float x0 = o->x0, x1 = o->x1, y0 = o->y0, y1 = o->y1, h = o->h * persp((y0 + y1) / 2), d = y1 - y0;
     switch (o->kind) {
-    case OB_LEDGE:
-    case OB_MANUAL:
-        ellipse((x0 + x1) / 2, y1 + 2, (x1 - x0) / 2 + 6, 5, 0x00000030);
-        rect(x0, y0 - h, x1 - x0, y1 - y0, top);
-        rect(x0, y1 - h, x1 - x0, h, face);
-        rect(x0, y1 - h - 2, x1 - x0, 4, coping);
-        if (o->kind == OB_LEDGE) rect(x0, y0 - h - 1, x1 - x0, 3, coping);
-        break;
-    case OB_STAIRS: {
-        int n = 4;
-        for (int k = 0; k < n; k++) {
-            float yy = y0 + (y1 - y0) * k / n, hh = h * (1 - (float)k / n);
-            rect(x0, yy - hh, x1 - x0, (y1 - y0) / n + 1, top);
-            rect(x0, yy - hh + (y1 - y0) / n, x1 - x0, 3, face);
-        }
-        rect(x0 - 30, y0 - h - 8, 30, 14, top); rect(x0 - 30, y0 - h + 6, 30, h, face);
-        for (int s = 0; s < 2; s++) { /* black handrails down the stairs */
-            float rx = x0 + 10 + s * (x1 - x0 - 20);
-            float ty = y0 - h - 16, by = y1 - 16;
-            thick_line(rx, y0 - h, rx, ty, 3, rail);
-            thick_line(rx, y1, rx, by, 3, rail);
-            thick_line(rx, (y0 - h + y1) / 2, rx, (ty + by) / 2, 2, rail);
-            thick_line(rx - 2, ty, rx + 2, by, 3.5f, rail);
-        }
-        break;
-    }
-    case OB_KICKER: {
-        ellipse((x0 + x1) / 2, y1 + 2, (x1 - x0) / 2 + 6, 5, 0x00000030);
-        guVector v[4] = {{x0, y1, 0}, {x1, y1, 0}, {x1, y1 - h, 0}, {x0, y1 - 2, 0}};
-        u32 c[4] = {face, face, top, top};
-        GRRLIB_NGoneFilled(v, c, 4);
-        rect(x1 - 3, y1 - h - 1, 4, h, coping);
-        thick_line(x0, y1 - 2, x1, y1 - h, 2, coping);
-        break;
-    }
+    case OB_LEDGE:  spr_box(SPR_OB_LEDGE, x0 - 6, y0 - h - d * 0.9f, x1 - x0 + 12, y1 + 4 - (y0 - h - d * 0.9f), WHITE); break;
+    case OB_MANUAL: spr_box(SPR_OB_MANUAL, x0 - 6, y0 - h - d * 0.9f, x1 - x0 + 12, y1 + 4 - (y0 - h - d * 0.9f), WHITE); break;
+    case OB_STAIRS: spr_box(SPR_OB_STAIRS, x0 - 10, y0 - h - 40, x1 - x0 + 20, y1 + 4 - (y0 - h - 40), WHITE); break;
+    case OB_KICKER: spr_box(SPR_OB_KICKER, x0 - 4, y1 - h - 22, x1 - x0 + 8, 26 + h, WHITE); break;
     }
 }
 
 static void grindz_draw_back(Game *g) {
     (void)g;
-    grad_rect(0, 0, SCREEN_W, 200, 0x3D9BF0FF, 0xBFE4FFFF);
-    for (int i = 0; i < 4; i++) {
-        float x = fmodf(i * 200 + B.t * (5 + i * 2) + 900, 820) - 120;
-        cloud(x, 55 + (i % 2) * 40, 0.85f + 0.2f * (i % 2));
-    }
-    for (int i = 0; i < 7; i++) sycamore(30 + i * 100 + (i % 2) * 20, 222, 150 + (i % 3) * 20);
-    lamppost(150, 222, 110); lamppost(400, 222, 118); lamppost(600, 222, 105);
-    /* black railing fence at the back edge */
-    rect(0, 196, SCREEN_W, 3, 0x1A1A1AFF);
-    rect(0, 214, SCREEN_W, 2, 0x1A1A1AFF);
-    for (int x = 0; x < SCREEN_W; x += 12) rect(x, 196, 2, 24, 0x1A1A1AFF);
-    /* the long bank / quarter-pipe wall across the back */
-    grad_rect(0, 220, SCREEN_W, FLOOR_Y - 220, 0xB4B8BCFF, 0xD7DADCFF);
-    rect(0, 218, SCREEN_W, 5, 0x50555CFF);
-    grad_rect(0, 270, SCREEN_W, FLOOR_Y - 270, 0xD7DADCFF, 0xE6E8EAFF); /* the curved transition */
-    for (int k = 0; k < 4; k++) rect(0, 236 + k * 16, SCREEN_W, 1, 0xC6C9CC90);
-    for (int k = 0; k < 6; k++) rect(240 + k * 70, 225 + (k % 3) * 9, 26, 3, 0x9CA0A660); /* scuffs */
-    /* bleacher steps + rails on the left */
-    for (int k = 0; k < 5; k++) {
-        float y = 222 + k * 16, w = 190 - k * 8;
-        rect(0, y, w, 16, k % 2 ? 0xC4C7CAFF : 0xB0B4B8FF);
-        rect(0, y + 14, w, 2, 0x8E9398FF);
-    }
-    for (int k = 0; k < 3; k++) thick_line(40 + k * 55, 214, 60 + k * 55, 296, 2.5f, 0x161616FF);
-    /* plaza floor */
-    grad_rect(0, FLOOR_Y, SCREEN_W, 480 - FLOOR_Y, 0xD4D6D8FF, 0xBDBFC2FF);
-    rect(0, FLOOR_Y, SCREEN_W, 2, 0x9A9EA4FF);
-    for (int k = 0; k < 9; k++) thick_line(320 + (k - 4) * 60, FLOOR_Y, 320 + (k - 4) * 190, 480, 1.2f, 0xA6AAAE80);
-    for (int k = 1; k < 5; k++) { float y = FLOOR_Y + k * k * 9 + k * 6; rect(0, y, SCREEN_W, 1, 0xA6AAAE80); }
+    art_bg(ART_BG_GRINDZ, 0, B.phase >= 3 ? 0xFFE8D8FF : WHITE);
 }
 
 static void grindz_draw_boss(Game *g) { (void)g; /* everything is depth-sorted in draw_front */ }
 
+static void draw_board(const Pose *bp, int mask, u32 col) {
+    float ang = atan2f(bp->s, bp->c);
+    for (int w = 0; w < 2; w++) {
+        if (!(mask & (1 << w))) continue;
+        float wx, wy;
+        pp(bp, w ? WHEEL_LX : -WHEEL_LX, -1.5f, &wx, &wy);
+        spr(SPR_GRINDZ_WHEEL, wx, wy, bp->sc, bp->dir, ang + B.t * 8, col);
+    }
+    spr(SPR_GRINDZ_DECK, bp->x, bp->y, bp->sc, bp->dir, ang, col);
+}
+
 static void draw_grindz(Game *g) {
+    (void)g;
     Pose p = boss_pose();
     float dh = deck_height(V_LONGBOARD);
     ellipse(B.x, B.y + 2, 60 * p.sc / 2.4f, 12, 0x00000050);
-    if (B.state == B_DEAD) { /* flat on his back, board rolling away */
-        Pose bp = mkpose(B.x + 70 + B.t * 0, B.y, 0, p.sc, 1);
-        draw_vehicle(&bp, V_LONGBOARD, GRINDZ.ride, 3);
-        Pose fp = mkpose(B.x - 20, B.y - 10, -1.45f, p.sc, 1);
-        draw_zombie(&fp, &GRINDZ, ARMS_FLAIL, B.t, 1);
+    if (B.state == B_DEAD) { /* flat on his back, board rolled away */
+        Pose bp = mkpose(B.x + 80, B.y, 0, p.sc, 1);
+        draw_board(&bp, 3, WHITE);
+        spr(SPR_GRINDZ, B.x - 20, B.y - 6, p.sc, 1, -1.45f, WHITE);
         return;
     }
     int mask = (B.wheel_hp[0] > 0 ? 1 : 0) | (B.wheel_hp[1] > 0 ? 2 : 0);
     Pose bp = p;
-    if (B.state == B_HANG) { bp = mkpose(B.x, B.y - B.z, 0.25f * sinf(B.t * 7), p.sc, B.dir); }
-    draw_vehicle(&bp, V_LONGBOARD, GRINDZ.ride, mask);
-    if (B.state != B_BAIL) { /* flames on the deck */
-        pline(&bp, -14, -6.5f, -4, -6.5f, 2, 0xFF9020FF);
-        pline(&bp, 0, -6.5f, 10, -6.5f, 2, 0xFFD040FF);
-    }
+    if (B.state == B_HANG) bp = mkpose(B.x, B.y - B.z, 0.25f * sinf(B.t * 7), p.sc, B.dir);
+    float ang = atan2f(p.s, p.c);
     Pose fp = p; fp.y -= dh * p.sc * p.c; fp.x += p.dir * dh * p.sc * p.s;
-    RiderType ty = GRINDZ;
-    if (B.hurt > 0) { ty.shirt = col_lerp(ty.shirt, WHITE, 0.6f); ty.skin = col_lerp(ty.skin, WHITE, 0.5f); }
-    int arms = B.state == B_THROW || B.state == B_SUMMON ? ARMS_UP : (B.state == B_BAIL || B.state == B_STUN ? ARMS_FLAIL : ARMS_FORWARD);
-    draw_zombie(&fp, &ty, arms, B.t, 1);
-    if (B.state == B_THROW) { /* giant spare board overhead */
-        Pose ob = mkpose(0, 0, 0, p.sc, B.dir);
-        pp(&fp, 12, -84, &ob.x, &ob.y);
-        pline(&ob, -24, 0, 24, 0, 5, GRINDZ.ride);
-        pdisc(&ob, -16, -4, 3, 0xF0E6B0FF); pdisc(&ob, 16, -4, 3, 0xF0E6B0FF);
+    spr(SPR_GRINDZ, fp.x, fp.y, p.sc, p.dir, ang, WHITE);
+    if (B.hurt > 0) spr_sil(SPR_GRINDZ, fp.x, fp.y, p.sc, p.dir, ang, 0xFFFFFF90);
+    if (B.roar > 0) spr_sil(SPR_GRINDZ, fp.x, fp.y, p.sc, p.dir, ang, col_alpha(0xFF3020FF, 0.2f + 0.2f * sinf(B.t * 30)));
+    draw_board(&bp, mask, WHITE);
+    if (B.state == B_THROW) { /* giant spare board held overhead */
+        Pose ob = mkpose(0, 0, 0.08f * sinf(B.t * 10), p.sc * 1.05f, B.dir);
+        pp(&fp, 4, -86, &ob.x, &ob.y);
+        draw_board(&ob, 3, 0xFFD0D0FF);
     }
     if (B.state == B_SUMMON) text_c(B.x, B.y - 180, 0.8f, WHITE, "TWEEET!");
-    if (B.state == B_STUN) for (int k = 0; k < 4; k++) {
-        float a = B.t * 5 + k * 1.57f, hx, hy, wx[2], wy[2];
-        boss_weak(&hx, &hy, wx, wy);
-        disc(hx + cosf(a) * 30, hy - 30 + sinf(a) * 8, 4, 0xFFE040FF);
-    }
-    /* weak point markers */
     float hx, hy, wx[2], wy[2];
     boss_weak(&hx, &hy, wx, wy);
+    if (B.state == B_STUN) for (int k = 0; k < 4; k++) {
+        float a = B.t * 5 + k * 1.57f;
+        spr(SPR_SPARK, hx + cosf(a) * 30, hy - 30 + sinf(a) * 8, 7, 1, a, 0xFFE040FF);
+    }
+    /* weak point markers */
     float pulse = 0.5f + 0.5f * sinf(B.t * 8);
     ring(hx, hy, 9 * p.sc + 8 + pulse * 3, 0xFFE040D0, 3);
     for (int w = 0; w < 2; w++) {
@@ -804,28 +606,19 @@ static void grindz_draw_front(Game *g) {
 
 /* -------------------------------------------------------- projectiles look */
 static void grindz_draw_proj(Game *g, const Proj *p) {
-    float r = p->cur_r;
-    Pose q = mkpose(p->x, p->y, p->spin * 1.6f, r / 22, 1);
+    (void)g;
+    float r = p->cur_r, a = p->spin * 1.6f;
+    ellipse(p->x + r * 0.2f, p->y + r * 0.4f, r * 0.9f, r * 0.5f, 0x00000040);
     switch (p->kind) {
-    case PK_BOARD:
-    case PK_BIGBOARD:
-        pline(&q, -22, 0, 22, 0, p->kind == PK_BIGBOARD ? 9 : 7, p->color);
-        pline(&q, -20, -2, 20, -2, 2.5f, 0x202020FF);
-        pline(&q, 22, 0, 26, -4, 5, p->color); pline(&q, -22, 0, -26, -4, 5, p->color);
-        for (int s = -1; s <= 1; s += 2) { pdisc(&q, s * 14, 6, 4, 0xF0E6B0FF); pdisc(&q, s * 14, 6, 1.5f, 0x808080FF); }
-        if (p->kind == PK_BIGBOARD) { pline(&q, -10, 0, 0, 0, 2, 0xFF9020FF); pline(&q, 2, 0, 12, 0, 2, 0xFFD040FF); }
+    case PK_BOARD: spr(SPR_BOARD, p->x, p->y, r * 1.35f, 1, a, WHITE); break;
+    case PK_WHEEL: spr(SPR_WHEEL, p->x, p->y, r * 1.1f, 1, a, WHITE); break;
+    case PK_BAR:   spr(SPR_BAR, p->x, p->y, r * 1.2f, 1, a, WHITE); break;
+    case PK_BIGBOARD: {
+        Pose bp = mkpose(p->x, p->y + r * 0.1f, a, r * 2.2f / 56.0f * 1.25f, 1);
+        draw_board(&bp, 3, WHITE);
         if (p->hp > 1) for (int k = 0; k < p->hp; k++) disc(p->x - 12 + k * 8, p->y - r - 10, 3, 0xFFE040FF);
         break;
-    case PK_WHEEL:
-        pring(&q, 0, 0, 18, 0x1A1A1AFF, 4);
-        for (int k = 0; k < 4; k++) { float a = k * M_PI / 4; pline(&q, -cosf(a) * 16, -sinf(a) * 16, cosf(a) * 16, sinf(a) * 16, 1, 0xC8CED6FF); }
-        pdisc(&q, 0, 0, 3.5f, p->color);
-        break;
-    case PK_BAR:
-        pline(&q, 0, -14, 0, 16, 4, 0xC8CED6FF);
-        pline(&q, -13, -14, 13, -14, 5, 0x1A1A1AFF);
-        pdisc(&q, 0, 17, 4, p->color);
-        break;
+    }
     }
 }
 

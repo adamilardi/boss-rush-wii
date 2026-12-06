@@ -341,21 +341,22 @@ static void draw_banner(Game *g) {
 }
 
 static void draw_title_bg(Game *g) {
-    grad_rect(0, 0, SCREEN_W, 260, 0x101848FF, 0xF07A50FF);
-    disc(320, 262, 70, 0xFFC27AFF);
-    grad_rect(0, 258, SCREEN_W, SCREEN_H - 258, 0x2A6A95FF, 0x0A2036FF);
-    for (int row = 0; row < 10; row++) {
-        float y = 266 + row * row * 2.0f + row * 6;
-        float sp = 60 + row * 10, off = fmodf(g->time * (14 + row * 5), sp);
-        for (float x = -sp + off; x < SCREEN_W + sp; x += sp) rect(x, y, 12 + row * 3, 2 + row / 4, 0x9CD2F060);
-    }
+    (void)g;
+    art_bg(ART_BG_KRAKEN, 0, 0xD8D8E8FF);
+}
+
+static void draw_mem_debug(void) {
+#ifdef AUTOPLAY
+    text(8, 4, 0.45f, 0xFF8080FF, "DEMO BUILD  TEX %.1fMB  FREE MEM1 %.1fMB MEM2 %.1fMB", art_tex_bytes() / 1048576.0f,
+         SYS_GetArena1Size() / 1048576.0f, SYS_GetArena2Size() / 1048576.0f);
+#endif
 }
 
 static void draw_title(Game *g) {
     draw_title_bg(g);
     float bob = sinf(g->time * 2) * 4;
-    text_c(320, 30 + bob, 3.0f, 0xFFE040FF, "BOSS RUSH");
-    text_c(320, 128, 0.8f, WHITE, "FAMILY CO-OP  -  WII REMOTE SHOOTER");
+    spr(SPR_LOGO, 320, 80 + bob, 196 + 4 * sinf(g->time * 3), 1, 0.03f * sinf(g->time * 1.3f), WHITE);
+    text_c(320, 156, 0.7f, WHITE, "FAMILY CO-OP  -  WII REMOTE SHOOTER");
 
     /* boss select */
     const char *name, *tag;
@@ -389,9 +390,7 @@ static void draw_title(Game *g) {
         if (sinf(g->time * 6) > -0.2f) text_c(320, 392, 1.0f, 0xFFE040FF, "PRESS + TO START");
     } else text_c(320, 392, 0.8f, WHITE, "EVERYONE: PRESS A TO JOIN");
     text_c(320, 440, 0.5f, 0xC0C0C0FF, "A SHOOT   HOLD B CHARGE   - PAUSE   HOME QUIT");
-#ifdef AUTOPLAY
-    text(8, 4, 0.45f, 0xFF8080FF, "DEMO BUILD");
-#endif
+    draw_mem_debug();
 }
 
 static void draw_results(Game *g, int won) {
@@ -462,11 +461,13 @@ static void draw(Game *g) {
         text_c(320, 270, 0.7f, WHITE, "PRESS - TO RESUME   HOME TO QUIT");
     }
     for (int i = 0; i < MAX_PLAYERS; i++) draw_crosshair(g, i);
+    draw_mem_debug();
 }
 
 int main(int argc, char **argv) {
     GRRLIB_Init();
     gfx_init();
+    art_init();
     WPAD_Init();
     WPAD_SetDataFormat(WPAD_CHAN_ALL, WPAD_FMT_BTNS_ACC_IR);
     WPAD_SetVRes(WPAD_CHAN_ALL, SCREEN_W, SCREEN_H);

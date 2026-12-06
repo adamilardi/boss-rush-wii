@@ -77,6 +77,7 @@ static void idle_pos(int i, float *x, float *y) {
 
 static void kraken_init(Game *g) {
     (void)g;
+    art_load_boss(ART_BOSS_KRAKEN);
     K.t = 0; K.rise = 0; K.sink = 0; K.phase = 1; K.roar = 0;
     K.attack_timer = 2.5f; K.ink_timer = 4.0f; K.mouth = 0; K.lightning = 0;
     K.x = 320; K.y = 215;
@@ -265,62 +266,38 @@ static void kraken_update(Game *g, float dt) {
 
 /* ------------------------------------------------------------------ draw */
 
-static u32 body_color(Game *g) {
-    static const u32 base[4] = {0, 0x8E3A8CFF, 0xA8335EFF, 0xB82432FF};
-    u32 c = base[K.phase];
-    if (g->boss_hit_flash > 0) c = col_lerp(c, WHITE, 0.45f);
-    if (K.roar > 0) c = col_lerp(c, 0xFF2020FF, 0.3f + 0.3f * sinf(K.t * 30));
-    return c;
+static u32 kraken_tint(Game *g) {
+    (void)g;
+    static const u32 tint[4] = {0, WHITE, 0xFFB8D0FF, 0xFF9090FF};
+    return tint[K.phase];
 }
 
 static void kraken_draw_back(Game *g) {
-    u32 skytop = K.phase >= 2 ? 0x2A0F2AFF : 0x141B45FF;
-    u32 skybot = K.phase >= 3 ? 0xD0402AFF : 0xE0705AFF;
-    grad_rect(0, 0, SCREEN_W, 172, skytop, skybot);
-    disc(470, 160, 48, 0xFFC27AFF);
-    disc(470, 160, 62, 0xFFC27A40);
-    /* storm clouds */
-    for (int i = 0; i < 6; i++) {
-        float cx = fmodf(i * 140 + K.t * (8 + i * 2), 820) - 90;
-        ellipse(cx, 40 + (i % 3) * 22, 90, 22, 0x1A1530C0);
-        ellipse(cx + 40, 30 + (i % 3) * 22, 60, 18, 0x221C3CC0);
-    }
-    grad_rect(0, 170, SCREEN_W, SCREEN_H - 170, 0x2A6A95FF, 0x0A2036FF);
-    rect(0, 168, SCREEN_W, 3, 0xFFD6A080);
-    /* sun glitter + wave dashes, rows get bigger toward the viewer */
-    for (int row = 0; row < 14; row++) {
-        float y = 178 + row * row * 1.5f + row * 6;
-        float sp = 50 + row * 10, len = 10 + row * 3;
-        float off = fmodf(K.t * (12 + row * 4) + row * 37, sp);
-        for (float x = -sp + off; x < SCREEN_W + sp; x += sp)
-            rect(x, y, len, 2 + row / 5, row < 4 && x > 400 && x < 540 ? 0xFFD7A0A0 : 0x9CD2F050);
-    }
+    (void)g;
+    u32 tint = K.phase >= 3 ? 0xFFB0A0FF : (K.phase >= 2 ? 0xF0C8D8FF : WHITE);
+    art_bg(ART_BG_KRAKEN, 0, tint);
     if (K.lightning > 0) rect(0, 0, SCREEN_W, SCREEN_H, col_alpha(0xFFFFFFFF, K.lightning * 1.6f));
 }
 
 static void draw_eye(Game *g, int e) {
     Eye *ey = &K.eye[e];
     float ex = K.x + ey->dx, ey_ = K.y + ey->dy;
-    u32 body = body_color(g);
+    float dir = e ? -1 : 1;
     if (ey->closed > 0) {
-        disc(ex, ey_, EYE_R, col_lerp(body, BLACK, 0.25f));
-        thick_line(ex - EYE_R, ey_, ex + EYE_R, ey_, 4, BLACK);
-        for (int k = -1; k <= 1; k++) thick_line(ex + k * 10, ey_, ex + k * 13, ey_ + 9, 3, BLACK);
+        spr(SPR_EYE_SHUT, ex, ey_, EYE_R + 5, dir, 0, kraken_tint(g));
         return;
     }
     float pulse = 0.5f + 0.5f * sinf(K.t * 6 + e);
     ring(ex, ey_, EYE_R + 9 + pulse * 3, col_alpha(0xFFE040FF, 0.35f + pulse * 0.4f), 3);
-    disc(ex, ey_, EYE_R + 4, BLACK);
-    disc(ex, ey_, EYE_R, ey->hurt > 0 ? 0xFF8080FF : (K.phase >= 2 ? 0xFFE9C0FF : 0xFFFFF0FF));
+    spr(SPR_EYE_WHITE, ex, ey_, EYE_R + 3, dir, 0, ey->hurt > 0 ? 0xFF9090FF : (K.phase >= 2 ? 0xFFE0C0FF : WHITE));
     float px = ex, py = ey_ + 40;
     game_nearest_player(g, ex, ey_, &px, &py);
     float dx = px - ex, dy = py - ey_, d = sqrtf(dx * dx + dy * dy) + 0.01f;
-    float pr = K.phase >= 3 ? 8 : 11;
-    disc(ex + dx / d * 10, ey_ + dy / d * 10, pr, 0x101010FF);
-    disc(ex + dx / d * 10 - 3, ey_ + dy / d * 10 - 4, 3, WHITE);
+    float pr = K.phase >= 3 ? 12 : 15;
+    spr(SPR_EYE_IRIS, ex + dx / d * 9, ey_ + dy / d * 9, pr, 1, 0, K.phase >= 3 ? 0xFF8060FF : WHITE);
     if (K.phase >= 2) { /* angry brow */
         float s = e ? -1 : 1;
-        thick_line(ex - 30 * s, ey_ - 38, ex + 22 * s, ey_ - 24, 8, col_lerp(body, BLACK, 0.5f));
+        thick_line(ex - 30 * s, ey_ - 36, ex + 22 * s, ey_ - 22, 9, 0x3A1050FF);
     }
     /* eye HP pips */
     for (int k = 0; k < ey->hp_max; k += 2)
@@ -328,25 +305,18 @@ static void draw_eye(Game *g, int e) {
 }
 
 static void kraken_draw_boss(Game *g) {
-    u32 body = body_color(g), dark = col_lerp(body, BLACK, 0.35f), light = col_lerp(body, WHITE, 0.25f);
     float x = K.x, y = K.y;
-    ellipse(x, y + 95, 150, 70, dark);            /* shoulders under water */
-    ellipse(x, y - 25, 112, 125, body);           /* mantle */
-    ellipse(x - 30, y - 80, 40, 50, light);       /* highlight */
-    disc(x + 50, y - 90, 14, dark);
-    disc(x - 60, y - 30, 10, dark);
-    disc(x + 70, y - 30, 8, dark);
-    disc(x + 20, y - 130, 9, dark);
+    spr(SPR_KRAKEN_BODY, x, y, 1, 1, 0, kraken_tint(g));
+    if (g->boss_hit_flash > 0) spr_sil(SPR_KRAKEN_BODY, x, y, 1, 1, 0, 0xFFFFFF70);
+    if (K.roar > 0) spr_sil(SPR_KRAKEN_BODY, x, y, 1, 1, 0, col_alpha(0xFF2020FF, 0.25f + 0.25f * sinf(K.t * 30)));
     draw_eye(g, 0);
     draw_eye(g, 1);
-    /* beak */
-    float open = K.mouth > 0 ? 14 * sinf(clampf(K.mouth / 0.6f, 0, 1) * M_PI) : 2;
-    guVector up[3] = {{x - 18, y + 68, 0}, {x + 18, y + 68, 0}, {x, y + 82 - open * 0.3f, 0}};
-    guVector lo[3] = {{x - 14, y + 74 + open, 0}, {x + 14, y + 74 + open, 0}, {x, y + 96 + open, 0}};
-    u32 bc[3] = {0xF0B030FF, 0xF0B030FF, 0xA06010FF};
-    if (open > 4) disc(x, y + 76 + open / 2, 10 + open / 2, 0x200010FF);
-    GRRLIB_NGoneFilled(up, bc, 3);
-    GRRLIB_NGoneFilled(lo, bc, 3);
+    /* open beak: dark mouth showing under the painted beak */
+    float open = K.mouth > 0 ? 14 * sinf(clampf(K.mouth / 0.6f, 0, 1) * M_PI) : 0;
+    if (open > 1) {
+        ellipse(x, y + 103 + open * 0.4f, 8 + open * 0.9f, 3 + open * 0.6f, 0x200010FF);
+        ellipse(x, y + 101 + open * 0.3f, 5 + open * 0.5f, 1.5f + open * 0.3f, 0xA02040FF);
+    }
 }
 
 static void tentacle_point(Tentacle *t, int i, float u, float *x, float *y) {
@@ -382,28 +352,21 @@ static void draw_warning(Game *g, Tentacle *t) {
 static void draw_tentacle(Game *g, int i) {
     Tentacle *t = &K.ten[i];
     if (t->state == T_GONE) return;
-    u32 body = body_color(g);
     int attacking = t->state == T_WINDUP || t->state == T_STRIKE;
-    if (t->state == T_WINDUP) body = col_lerp(body, 0xFF3030FF, 0.5f + 0.5f * sinf(K.t * 25));
-    if (t->hurt > 0) body = col_lerp(body, WHITE, 0.6f);
-    u32 dark = col_lerp(body, BLACK, 0.3f);
-    const int N = 16;
-    for (int s = 0; s <= N; s++) {
-        float u = s / (float)N, px, py;
-        tentacle_point(t, i, u, &px, &py);
-        float r = lerpf(26, 10, u);
-        disc(px + 2, py + 3, r, dark);
-        disc(px, py, r, body);
-        if (s % 2 == 0 && s < N) disc(px - t->side * r * 0.45f, py + r * 0.3f, r * 0.32f, 0xF7B6D8FF);
-    }
+    const int N = 18;
+    float px[N + 1], py[N + 1];
+    for (int s = 0; s <= N; s++) tentacle_point(t, i, s / (float)N, &px[s], &py[s]);
+    float hw = 34;
+    spr_ribbon(SPR_TENTACLE, px, py, N + 1, hw, kraken_tint(g), 0);
+    if (t->state == T_WINDUP) spr_ribbon(SPR_TENTACLE, px, py, N + 1, hw, col_alpha(0xFF2020FF, 0.3f + 0.3f * sinf(K.t * 25)), 1);
+    if (t->hurt > 0) spr_ribbon(SPR_TENTACLE, px, py, N + 1, hw, 0xFFFFFFA0, 1);
     /* foam where it leaves the water */
     for (int k = 0; k < 5; k++) disc(t->bx + (k - 2) * 12, t->by - 6 + sinf(K.t * 5 + k) * 3, 8, 0xE8F6FFB0);
     if (tip_visible(t) && !g->boss_dead) {
         float pulse = 0.5f + 0.5f * sinf(K.t * 8 + i);
         u32 tipc = t->state == T_RECOVER ? 0xFFFF60FF : 0xC8FF50FF;
         disc(t->tx, t->ty, TIP_R + 6 + pulse * 4, col_alpha(tipc, 0.3f));
-        disc(t->tx, t->ty, TIP_R, tipc);
-        disc(t->tx - 5, t->ty - 5, 5, 0xFFFFFFC0);
+        spr(SPR_TIP, t->tx, t->ty, TIP_R + 2, 1, K.t * 2 + i, t->state == T_RECOVER ? 0xFFFF80FF : WHITE);
         if (attacking || t->hp < t->hp_max) /* tip HP */
             bar(t->tx - 22, t->ty - TIP_R - 14, 44, 5, t->hp / (float)t->hp_max, 0x80FF60FF, 0x400000FF);
         if (t->state == T_RECOVER) text_c(t->tx, t->ty - 50, 0.6f, 0xFFFF60FF, "WEAK!");
@@ -414,14 +377,14 @@ static void kraken_draw_front(Game *g) {
     /* translucent front water so the kraken looks submerged */
     guVector v[36];
     u32 c[36];
-    v[0] = (guVector){320, 480, 0}; c[0] = 0x0A2238E8;
-    v[1] = (guVector){0, 480, 0}; c[1] = 0x0A2238E8;
+    v[0] = (guVector){320, 480, 0}; c[0] = 0x0A2A50C0;
+    v[1] = (guVector){0, 480, 0}; c[1] = 0x0A2A50C0;
     for (int k = 0; k <= 32; k++) {
         float x = k * 20.0f;
         v[2 + k] = (guVector){x, WATER_Y + sinf(K.t * 2 + k * 0.7f) * 5 + sinf(K.t * 1.3f + k * 0.3f) * 4, 0};
-        c[2 + k] = 0x2E78A8D0;
+        c[2 + k] = 0x2A60B0A0;
     }
-    v[35] = (guVector){640, 480, 0}; c[35] = 0x0A2238E8;
+    v[35] = (guVector){640, 480, 0}; c[35] = 0x0A2A50C0;
     GRRLIB_NGoneFilled(v, c, 36);
     for (int k = 0; k <= 32; k++) disc(k * 20.0f, v[2 + k].y, 5, 0xE8F6FF90);
     if (!g->boss_dead)

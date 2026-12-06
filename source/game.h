@@ -2,12 +2,14 @@
 #define GAME_H
 #include <gccore.h>
 #include "gfx.h"
+#include "art.h"
 
 #define MAX_PLAYERS 4
 #define MAX_PROJ 48
 #define MAX_PARTS 300
 #define MAX_POPUPS 32
 #define MAX_SPLATS 8
+#define MAX_SPARKS 12
 #define TEAM_HP_MAX 100
 
 typedef struct Game Game;
@@ -94,6 +96,8 @@ typedef struct {
     u32 color;              /* 0 = default dark ink */
 } Splat;
 
+typedef struct { float x, y, t, size, ang; } Spark;  /* hit flash sprite */
+
 typedef enum { ST_TITLE, ST_INTRO, ST_FIGHT, ST_DEFEAT, ST_WIN, ST_GAMEOVER } State;
 
 struct Game {
@@ -120,6 +124,7 @@ struct Game {
     Particle parts[MAX_PARTS];
     Popup pops[MAX_POPUPS];
     Splat splats[MAX_SPLATS];
+    Spark sparks[MAX_SPARKS];
 
     char banner[48];       /* big centered message (phase changes etc.) */
     float banner_t;
@@ -138,6 +143,7 @@ void game_particles(Game *g, float x, float y, int n, u32 color, float speed, fl
 void game_popup(Game *g, float x, float y, u32 color, const char *msg);
 void game_banner(Game *g, const char *msg, float secs);
 void game_shake(Game *g, float amount);
+void game_spark(Game *g, float x, float y, float size);  /* hit-spark sprite */
 /* nearest joined crosshair to a point (for eyes that track players) */
 int game_nearest_player(Game *g, float x, float y, float *px, float *py);
 

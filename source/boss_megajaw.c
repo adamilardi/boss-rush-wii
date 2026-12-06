@@ -95,12 +95,13 @@ static Pose shark_pose(void) { return (Pose){J.bx, J.by, J.cs, J.sn, J.scale, J.
 static void set_state(int s, float dur) { J.state = s; J.st = 0; J.dur = dur; }
 
 /* local-space positions of the weak points (head points toward +x) */
-#define EYE_LX 82.0f
+/* matched to the painted shark sprite (tools/process_art.py prints the mapping) */
+#define EYE_LX 64.0f
 #define EYE_LY -10.0f
-#define GILL_LX 30.0f
-#define GILL_LY -3.0f
+#define GILL_LX 15.0f
+#define GILL_LY 3.0f
 static void jaw_points(float open, float *cx, float *cy, float *ux, float *uy, float *lx, float *ly) {
-    *cx = 50; *cy = 14; *ux = 116; *uy = 6;
+    *cx = 26; *cy = 18; *ux = 100; *uy = 10;
     float vx = *ux - *cx, vy = *uy - *cy, c = cosf(open), s = sinf(open);
     *lx = *cx + vx * c - vy * s;
     *ly = *cy + vx * s + vy * c;
@@ -109,6 +110,7 @@ static void jaw_points(float open, float *cx, float *cy, float *ux, float *uy, f
 /* ------------------------------------------------------------------ setup */
 
 static void megajaw_init(Game *g) {
+    art_load_boss(ART_BOSS_MEGAJAW);
     for (int i = 0; i < MAX_PLAYERS; i++) J.soak[i] = 0;
     for (int i = 0; i < MAX_HAMMER; i++) J.ham[i].active = 0;
     for (int i = 0; i < MAX_GEYSER; i++) J.gey[i].active = 0;
@@ -416,99 +418,24 @@ static void megajaw_update(Game *g, float dt) {
 
 /* ------------------------------------------------------------------- draw */
 
-static void tri(const Pose *p, float ax, float ay, float bx, float by, float cx, float cy, u32 col) {
-    guVector v[3];
-    float x, y;
-    pose_pt(p, ax, ay, &x, &y); v[0] = (guVector){x, y, 0};
-    pose_pt(p, bx, by, &x, &y); v[1] = (guVector){x, y, 0};
-    pose_pt(p, cx, cy, &x, &y); v[2] = (guVector){x, y, 0};
-    u32 c[3] = {col, col, col};
-    GRRLIB_NGoneFilled(v, c, 3);
-}
-
-static void pdisc(const Pose *p, float lx, float ly, float r, u32 col) {
-    float x, y;
-    pose_pt(p, lx, ly, &x, &y);
-    disc(x, y, r * p->sc, col);
-}
-
-static void pline(const Pose *p, float ax, float ay, float bx, float by, float w, u32 col) {
-    float x1, y1, x2, y2;
-    pose_pt(p, ax, ay, &x1, &y1);
-    pose_pt(p, bx, by, &x2, &y2);
-    thick_line(x1, y1, x2, y2, w * p->sc, col);
-}
-
-/* A fish body: discs along a spine, white belly under a gray back. */
-static void fish_body(const Pose *p, const float *prof, int n, float lx_nose, float lx_tail, float wig_amp,
-                      float wig_ph, u32 top, u32 belly, float *tail_ly) {
-    int steps = (n - 1) * 2;
-    for (int pass = 0; pass < 2; pass++) {
-        for (int k = 0; k <= steps; k++) {
-            float fi = k * 0.5f, u = fi / (n - 1);
-            int i0 = (int)fi;
-            if (i0 >= n - 1) i0 = n - 2;
-            float r = lerpf(prof[i0], prof[i0 + 1], fi - i0);
-            float lx = lerpf(lx_nose, lx_tail, u);
-            float ly = sinf(J.t * 5 + wig_ph - u * 3.2f) * u * u * wig_amp;
-            if (pass == 0) pdisc(p, lx, ly + r * 0.25f, r * 0.92f, belly);
-            else pdisc(p, lx, ly - r * 0.2f, r * 0.84f, top);
-        }
-    }
-    if (tail_ly) *tail_ly = sinf(J.t * 5 + wig_ph - 3.2f) * wig_amp;
-}
-
 static void draw_shark(Game *g) {
-    static const float PROF[16] = {4, 14, 22, 28, 32, 34, 34, 32, 28, 24, 20, 16, 13, 10, 8, 7};
     Pose p = shark_pose();
-    u32 top = 0x6B7F94FF, belly = 0xF2F5F8FF, fin = 0x4C5E73FF;
-    if (J.hurt > 0) { top = col_lerp(top, WHITE, 0.5f); fin = col_lerp(fin, WHITE, 0.4f); }
-    float wy;
-    /* shadowy copy sinking under the surface is skipped; draw tail first */
-    fish_body(&p, PROF, 16, 120, -110, 14, 0, top, belly, &wy);
-    tri(&p, -98, wy - 5, -100, wy + 5, -160, wy - 56, fin);
-    tri(&p, -98, wy + 2, -102, wy + 8, -146, wy + 38, fin);
-    tri(&p, 42, -26, -12, -26, 8, -78, fin);  /* dorsal */
-    tri(&p, 46, 24, 10, 26, -8, 68, fin);      /* pectoral */
-    /* gills */
+    float ang = atan2f(p.s, p.c);
+    int id = J.open > 0.3f ? SPR_SHARK_OPEN : SPR_SHARK;
+    spr(id, p.x, p.y, p.sc, p.dir, ang, J.state == S_BITE ? 0xFFE8E8FF : WHITE);
+    if (J.hurt > 0) spr_sil(id, p.x, p.y, p.sc, p.dir, ang, 0xFFFFFF90);
     int weak = J.weak;
-    u32 gc = weak ? 0xFF5040FF : 0x2C3A4AFF;
-    for (int i = 0; i < 3; i++) pline(&p, 24 + i * 8, -16, 19 + i * 8, 9, 3, gc);
-    /* mouth */
     float cx, cy, ux, uy, lx, ly;
     jaw_points(J.open, &cx, &cy, &ux, &uy, &lx, &ly);
-    if (J.open > 0.06f) {
-        Pose *pp = &p;
-        guVector v[3];
-        float x, y;
-        pose_pt(pp, cx, cy, &x, &y); v[0] = (guVector){x, y, 0};
-        pose_pt(pp, ux, uy, &x, &y); v[1] = (guVector){x, y, 0};
-        pose_pt(pp, lx, ly, &x, &y); v[2] = (guVector){x, y, 0};
-        u32 c[3] = {0x5A0E18FF, 0x5A0E18FF, 0x8A1C28FF};
-        GRRLIB_NGoneFilled(v, c, 3);
-        pline(pp, cx, cy, lx, ly, 13, belly);
-        pdisc(pp, lx, ly, 6.5f, belly);
-        for (int i = 0; i < 6; i++) { /* teeth */
-            float f = (i + 0.5f) / 6;
-            float tx = lerpf(cx, ux, f), ty = lerpf(cy, uy, f);
-            tri(pp, tx - 4, ty, tx + 4, ty - 0.5f, tx, ty + 9 + 2 * J.open, WHITE);
-            float bx = lerpf(cx, lx, f), by = lerpf(cy, ly, f);
-            tri(pp, bx - 3, by - 4, bx + 5, by - 3, bx + 1, by - 13 - 2 * J.open, WHITE);
-        }
-    } else {
-        pline(&p, cx, cy, ux, uy, 2, 0x20262CFF);
-    }
-    /* eye */
     float ex, ey;
     pose_pt(&p, EYE_LX, EYE_LY, &ex, &ey);
-    disc(ex, ey, 7 * p.sc, J.state == S_BITE ? 0xE02020FF : 0x101418FF);
-    disc(ex - 2 * p.sc, ey - 2 * p.sc, 2.2f * p.sc, WHITE);
+    if (J.state == S_BITE) disc(ex, ey, 4 * p.sc, 0xE02020C0);
     float pulse = 0.5f + 0.5f * sinf(J.t * 9);
     if (weak) {
-        ring(ex, ey, (18 + pulse * 3) * p.sc, 0xFFE040FF, 3);
+        ring(ex, ey, (16 + pulse * 3) * p.sc, 0xFFE040FF, 3);
         float gx, gy;
         pose_pt(&p, GILL_LX, GILL_LY, &gx, &gy);
-        ring(gx, gy, (24 + pulse * 3) * p.sc, 0xFF8040FF, 3);
+        ring(gx, gy, (22 + pulse * 3) * p.sc, 0xFF8040FF, 3);
         if (J.open > 0.35f) {
             float mx, my;
             pose_pt(&p, (cx + ux + lx) / 3, (cy + uy + ly) / 3, &mx, &my);
@@ -519,178 +446,28 @@ static void draw_shark(Game *g) {
 }
 
 static void draw_fin(Game *g) {
+    (void)g;
     float x = J.fin_x, y = J.fin_y, d = J.fin_dir;
     float sc = 0.85f + 0.3f * ((y - (POOL_Y - 20)) / 50.0f);
     ellipse(x, y + 6, 46 * sc, 9 * sc, 0x0E5A78A0);
-    /* wake */
-    for (int k = 1; k <= 3; k++) {
+    for (int k = 1; k <= 3; k++) { /* wake */
         float w = k * 16 * sc;
         thick_line(x - d * k * 14 * sc, y + 4, x - d * (k * 14 + 22) * sc, y + 4 - w * 0.25f, 2.5f, col_alpha(WHITE, 0.7f - 0.15f * k));
         thick_line(x - d * k * 14 * sc, y + 4, x - d * (k * 14 + 22) * sc, y + 4 + w * 0.25f, 2.5f, col_alpha(WHITE, 0.7f - 0.15f * k));
     }
-    guVector v[3] = {{x - 15 * sc, y + 3, 0}, {x + 15 * sc, y + 3, 0}, {x + d * 12 * sc, y - 42 * sc, 0}};
-    u32 c[3] = {0x4C5E73FF, 0x5C6E83FF, 0x6B7F94FF};
-    GRRLIB_NGoneFilled(v, c, 3);
-    rect(x - 15 * sc, y + 1, 30 * sc, 4, 0xFFFFFF70);
+    spr(SPR_FIN, x, y + 4, sc, d, 0, WHITE);
 }
 
 static void draw_hammer(Hammer *h) {
-    static const float PROF[7] = {10, 13, 13, 11, 9, 7, 5};
-    Pose p = {h->x, h->y, cosf(h->ang), sinf(h->ang), h->sc, h->vx >= 0 || (h->x1 - h->x0) >= 0 ? 1.0f : -1.0f};
-    p.dir = (h->x1 - h->x0) >= 0 ? 1 : -1;
-    u32 top = 0x7A8EA2FF, belly = 0xE8EEF4FF, fin = 0x56687CFF;
-    if (h->hurt > 0) { top = col_lerp(top, WHITE, 0.6f); fin = col_lerp(fin, WHITE, 0.5f); }
-    float wy;
-    fish_body(&p, PROF, 7, 28, -38, 8, h->phase, top, belly, &wy);
-    tri(&p, -36, wy - 2, -36, wy + 3, -62, wy - 20, fin);
-    tri(&p, -36, wy, -38, wy + 4, -56, wy + 15, fin);
-    tri(&p, 8, -11, -14, -11, -4, -30, fin);
-    /* the hammer */
-    pline(&p, 32, -27, 32, 27, 11, top);
-    pline(&p, 32, -27, 32, 27, 3, 0xFFFFFF50);
-    for (int s = -1; s <= 1; s += 2) {
-        pdisc(&p, 33, s * 26, 5.5f, WHITE);
-        pdisc(&p, 35, s * 26, 2.8f, 0x101418FF);
-    }
+    float dir = (h->x1 - h->x0) >= 0 ? 1 : -1;
+    spr(SPR_HAMMER, h->x, h->y, h->sc, dir, h->ang, WHITE);
+    if (h->hurt > 0) spr_sil(SPR_HAMMER, h->x, h->y, h->sc, dir, h->ang, 0xFFFFFFA0);
     if (h->spitter) ring(h->x, h->y - 4 * h->sc, 34 * h->sc, col_alpha(0x4FB8F0FF, 0.6f + 0.3f * sinf(J.t * 10)), 2);
 }
 
-static void ring_pt(int i, float t, float *x, float *y) {
-    static const float RX[3] = {150, 150, 138}, RY[3] = {42, 42, 38}, PHI[3] = {-0.50f, 0.50f, 1.22f};
-    float ex = RX[i] * cosf(t), ey = RY[i] * sinf(t);
-    *x = GLOBE_X + ex * cosf(PHI[i]) - ey * sinf(PHI[i]);
-    *y = GLOBE_Y + ex * sinf(PHI[i]) + ey * cosf(PHI[i]);
-}
-
-static void draw_rings(int front) {
-    for (int i = 0; i < 3; i++) {
-        float t0 = front ? 0 : M_PI;
-        for (int pass = 0; pass < 2; pass++) {
-            for (int k = 0; k < 14; k++) {
-                float x1, y1, x2, y2;
-                ring_pt(i, t0 + M_PI * k / 14, &x1, &y1);
-                ring_pt(i, t0 + M_PI * (k + 1) / 14, &x2, &y2);
-                if (pass == 0) thick_line(x1 + 1.5f, y1 + 2, x2 + 1.5f, y2 + 2, 7, 0x4A5A6CC0);
-                else thick_line(x1, y1, x2, y2, 4, 0xE6ECF2FF);
-            }
-        }
-        /* satellite */
-        float sa = J.t * (0.7f + 0.25f * i) + i * 2.1f, sx, sy;
-        float ss = sinf(sa);
-        if ((ss > 0) == (front != 0)) {
-            ring_pt(i, sa, &sx, &sy);
-            disc(sx, sy, 7, 0xF4D060FF);
-            disc(sx - 2, sy - 2, 2.5f, WHITE);
-        }
-    }
-}
-
-static void draw_globe(void) {
-    float rot = J.t * 0.18f;
-    /* pedestal */
-    thick_line(GLOBE_X, GLOBE_Y + GLOBE_R - 4, 292, 352, 8, 0x4A5666FF);
-    thick_line(GLOBE_X, GLOBE_Y + GLOBE_R - 4, 348, 352, 8, 0x4A5666FF);
-    thick_line(GLOBE_X, GLOBE_Y + GLOBE_R - 4, GLOBE_X, 356, 10, 0x5A6676FF);
-    ellipse(GLOBE_X, 356, 50, 9, 0x3A4452FF);
-    /* continents: solid steel, front side only */
-    static const float C[][3] = {
-        {-100, 45, 26}, {-112, 56, 16}, {-86, 34, 18}, {-98, 28, 12}, {-122, 40, 12}, {-42, 72, 10},
-        {-62, -5, 18}, {-60, -20, 16}, {-68, -35, 12}, {-72, -48, 7},
-        {10, 50, 14}, {26, 60, 12}, {20, 10, 22}, {22, -5, 20}, {26, -22, 14},
-        {60, 52, 22}, {90, 50, 24}, {112, 45, 16}, {80, 25, 18}, {105, 14, 10}, {135, 38, 8}, {134, -25, 15}};
-    for (unsigned i = 0; i < sizeof C / sizeof C[0]; i++) {
-        float lam = C[i][0] * M_PI / 180 + rot, lat = C[i][1] * M_PI / 180, cl = cosf(lam);
-        if (cl < 0.12f) continue;
-        float x = GLOBE_X + GLOBE_R * cosf(lat) * sinf(lam), y = GLOBE_Y - GLOBE_R * sinf(lat);
-        float sz = C[i][2] * 0.85f * (0.7f + 0.3f * cosf(lat));
-        ellipse(x, y, sz * (0.3f + 0.7f * cl), sz, 0x4F6275FF);
-        ellipse(x - 1.5f, y - 1.5f, sz * (0.3f + 0.7f * cl) * 0.8f, sz * 0.8f, 0x6D8296FF);
-    }
-    /* latitude lines */
-    for (int k = -3; k <= 3; k++) {
-        float lat = k * 0.38f, y = GLOBE_Y - GLOBE_R * sinf(lat), hw = GLOBE_R * cosf(lat);
-        for (int s = 0; s < 12; s++) {
-            float a0 = -M_PI / 2 + M_PI * s / 12.0f, a1 = -M_PI / 2 + M_PI * (s + 1) / 12.0f;
-            thick_line(GLOBE_X + hw * sinf(a0), y + 5 * k * 0 + sinf(a0) * 0, GLOBE_X + hw * sinf(a1), y, 2.5f, 0x8695A6FF);
-        }
-    }
-    /* meridians */
-    for (int k = 0; k < 6; k++) {
-        float rx = GLOBE_R * fabsf(sinf(rot * 1.0f + k * M_PI / 6));
-        for (int s = 0; s < 20; s++) {
-            float a0 = 2 * M_PI * s / 20.0f, a1 = 2 * M_PI * (s + 1) / 20.0f;
-            thick_line(GLOBE_X + rx * cosf(a0), GLOBE_Y + GLOBE_R * sinf(a0), GLOBE_X + rx * cosf(a1),
-                       GLOBE_Y + GLOBE_R * sinf(a1), 2.5f, 0x8695A6FF);
-        }
-    }
-    ring(GLOBE_X, GLOBE_Y, GLOBE_R, 0xAEBBC9FF, 3);
-}
-
-static void cloud(float x, float y, float s) {
-    disc(x + 3 * s, y + 7 * s, 22 * s, 0xDCEBFAFF);
-    disc(x + 30 * s, y + 9 * s, 24 * s, 0xDCEBFAFF);
-    disc(x, y, 22 * s, WHITE);
-    disc(x + 26 * s, y - 9 * s, 27 * s, WHITE);
-    disc(x + 54 * s, y, 21 * s, WHITE);
-    disc(x + 28 * s, y + 6 * s, 22 * s, WHITE);
-}
-
-static void tree(float x, float base, float h, u32 dark, u32 light) {
-    rect(x - 5, base - h * 0.55f, 10, h * 0.55f, 0x5A3E2AFF);
-    disc(x, base - h * 0.75f, h * 0.30f, dark);
-    disc(x - h * 0.22f, base - h * 0.60f, h * 0.24f, dark);
-    disc(x + h * 0.22f, base - h * 0.62f, h * 0.24f, dark);
-    disc(x - h * 0.05f, base - h * 0.82f, h * 0.22f, light);
-    disc(x + h * 0.14f, base - h * 0.70f, h * 0.15f, light);
-}
-
-static void draw_scenery(void) {
-    grad_rect(0, 0, SCREEN_W, 335, 0x2F8BFFFF, 0xB8E4FFFF);
-    for (int i = 0; i < 5; i++) {
-        float x = fmodf(i * 170 + J.t * (5 + i * 2.2f) + 900, 800) - 120;
-        cloud(x, 70 + (i % 3) * 38 + (i == 3 ? 40 : 0), 0.9f + 0.15f * (i % 3));
-    }
-    /* tennis stadium, right */
-    rect(432, 240, 208, 90, 0xE4E8ECFF);
-    rect(432, 296, 208, 34, 0xA3ADB8FF);
-    for (int x = 440; x < 640; x += 14) rect(x, 240, 3, 90, 0xC4CCD4FF);
-    ellipse(540, 244, 118, 26, 0xF6F8FAFF);
-    ellipse(540, 252, 118, 18, 0xD3DAE1FF);
-    ellipse(540, 238, 96, 14, 0xFFFFFFFF);
-    rect(432, 296, 208, 3, 0x7E8996FF);
-    /* trees, left */
-    tree(14, 338, 175, 0x2F7A3CFF, 0x4C9C4CFF);
-    tree(70, 338, 125, 0x3A8A44FF, 0x58AA55FF);
-    tree(122, 338, 92, 0x2F7A3CFF, 0x4C9C4CFF);
-    tree(165, 338, 70, 0x3A8A44FF, 0x58AA55FF);
-    /* plaza */
-    grad_rect(0, 326, SCREEN_W, 154, 0xCBC8BEFF, 0xA7A49AFF);
-    rect(0, 326, SCREEN_W, 3, 0xE0DED6FF);
-}
-
-static void draw_pool(void) {
-    ellipse(320, POOL_Y + 6, POOL_RX + 18, POOL_RY + 12, 0x7C8288FF);
-    ellipse(320, POOL_Y + 2, POOL_RX + 16, POOL_RY + 10, 0xE6E4DCFF);
-    ellipse(320, POOL_Y, POOL_RX + 3, POOL_RY + 3, 0x8E979CFF);
-    ellipse(320, POOL_Y, POOL_RX, POOL_RY, 0x34B0D4FF);
-    ellipse(320, POOL_Y - 5, POOL_RX - 22, POOL_RY - 11, 0x56CBE6FF);
-    for (int k = 0; k < 26; k++) {
-        float a = k * 2.399f, rr = 0.25f + 0.7f * fmodf(k * 0.37f, 1.0f);
-        float x = 320 + cosf(a) * POOL_RX * rr * 0.95f, y = POOL_Y + sinf(a) * POOL_RY * rr * 0.9f;
-        float flick = 0.4f + 0.6f * sinf(J.t * 3 + k);
-        if (flick > 0) rect(x, y, 14, 2, col_alpha(WHITE, 0.45f * flick));
-    }
-}
-
 static void jet(float x, float y, float h, float w, float t) {
-    float sway = sinf(t * 2.3f + x * 0.1f) * 2.5f;
-    guVector v[4] = {{x - w, y, 0}, {x + w, y, 0}, {x + w * 0.35f + sway, y - h, 0}, {x - w * 0.35f + sway, y - h, 0}};
-    u32 c[4] = {0xFFFFFFE0, 0xFFFFFFE0, 0xFFFFFFB0, 0xFFFFFFB0};
-    GRRLIB_NGoneFilled(v, c, 4);
-    disc(x + sway, y - h, w * 0.9f, 0xFFFFFFC0);
-    for (int k = 0; k < 3; k++)
-        disc(x + sway + sinf(t * 4 + k * 2 + x) * w * 2.2f, y - h + 6 + k * 7 + fmodf(t * 40 + k * 13 + x, 18), 2.6f,
-             0xFFFFFFA0);
+    float sway = sinf(t * 2.3f + x * 0.1f) * 0.04f;
+    spr_xy(SPR_JET, x, y + 3, h * (0.35f + w * 0.06f), h, sway, 0xFFFFFFE8);
 }
 
 static void draw_jets(int front) {
@@ -710,24 +487,9 @@ static void draw_jets(int front) {
     }
 }
 
-static void draw_barrier(void) {
-    rect(0, 466, SCREEN_W, 14, 0x3A3F46FF);
-    rect(0, 434, SCREEN_W, 20, 0x1A202830);
-    rect(0, 428, SCREEN_W, 6, 0xBCC5CFFF);
-    rect(0, 428, SCREEN_W, 2, 0xFFFFFF90);
-    rect(0, 452, SCREEN_W, 5, 0xA3ACB7FF);
-    for (int x = 4; x < SCREEN_W; x += 40) {
-        rect(x, 428, 6, 40, 0x8A94A0FF);
-        rect(x, 428, 2, 40, 0xC8D0D8FF);
-    }
-}
-
 static void megajaw_draw_back(Game *g) {
     (void)g;
-    draw_scenery();
-    draw_rings(0);
-    draw_globe();
-    draw_pool();
+    art_bg(ART_BG_MEGAJAW, 0, J.phase >= 3 ? 0xFFE0D8FF : WHITE);
     draw_jets(0);
 }
 
@@ -746,7 +508,6 @@ static void megajaw_draw_boss(Game *g) {
 }
 
 static void megajaw_draw_front(Game *g) {
-    draw_rings(1);
     draw_jets(1);
     /* geysers */
     for (int i = 0; i < MAX_GEYSER; i++) {
@@ -762,17 +523,13 @@ static void megajaw_draw_front(Game *g) {
             float u = (ge->t - 1.3f) / 1.0f;
             float h = POOL_Y - 55 - (u > 0.8f ? (u - 0.8f) * 5 * (POOL_Y - 55) * 0.6f : 0);
             float w = 34 * (u < 0.1f ? u * 10 : 1);
-            guVector v[4] = {{ge->x - w, POOL_Y + 8, 0}, {ge->x + w, POOL_Y + 8, 0}, {ge->x + w * 0.7f, POOL_Y + 8 - h, 0}, {ge->x - w * 0.7f, POOL_Y + 8 - h, 0}};
-            u32 c[4] = {0xFFFFFFF0, 0xFFFFFFF0, 0xFFFFFF90, 0xFFFFFF90};
-            GRRLIB_NGoneFilled(v, c, 4);
-            disc(ge->x, POOL_Y + 8 - h, w * 1.1f, 0xFFFFFFD0);
+            spr_xy(SPR_JET, ge->x, POOL_Y + 10, w * 6.5f, h + 30, sinf(J.t * 9) * 0.03f, 0xFFFFFFF0);
             for (int k = 0; k < 7; k++)
                 disc(ge->x + sinf(J.t * 9 + k * 1.7f) * w * 1.5f, POOL_Y - h * (0.3f + 0.1f * k) + fmodf(J.t * 80 + k * 31, 30), 5,
                      0xFFFFFFB0);
             ellipse(ge->x, POOL_Y + 10, 60, 14, 0xFFFFFFA0);
         }
     }
-    draw_barrier();
     for (int i = 0; i < MAX_HAMMER; i++) if (J.ham[i].active) draw_hammer(&J.ham[i]);
     /* breach telegraph: dotted flight path, landing ring */
     if (J.state == S_TELE) {
@@ -890,7 +647,7 @@ const BossDef BOSS_MEGAJAW = {
     .name = "MEGAJAW",
     .tagline = "Fountain Fury at the Unisphere",
     .implemented = 1,
-    .base_hp = 340,
+    .base_hp = 356,
     .hp_per_extra_player = 150,
     .init = megajaw_init,
     .update = megajaw_update,

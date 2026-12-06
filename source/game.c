@@ -50,6 +50,12 @@ void game_shake(Game *g, float amount) {
     if (amount > g->shake) g->shake = amount;
 }
 
+void game_spark(Game *g, float x, float y, float size) {
+    int slot = 0;
+    for (int i = 0; i < MAX_SPARKS; i++) if (g->sparks[i].t <= 0) { slot = i; break; } else if (g->sparks[i].t < g->sparks[slot].t) slot = i;
+    g->sparks[slot] = (Spark){x, y, 0.18f, size, frand(0, 6.28f)};
+}
+
 void game_damage_boss(Game *g, int player, int amount, float x, float y) {
     if (g->boss_dead || amount <= 0 || g->state != ST_FIGHT) return;
     g->boss_hp -= amount;
@@ -131,6 +137,7 @@ void game_resolve_shot(Game *g, int player, float x, float y, float r, int power
             p->hp -= power;
             hit = 1;
             game_particles(g, p->x, p->y, 6, p->color, 120, 4, 0);
+            game_spark(g, p->x, p->y, 16);
             if (p->hp <= 0) {
                 p->active = 0;
                 pl->saves++;
@@ -142,7 +149,7 @@ void game_resolve_shot(Game *g, int player, float x, float y, float r, int power
     }
     if (g->boss && g->state == ST_FIGHT && !g->boss_dead && (!hit || r >= 20)) {
         int h = g->boss->shoot(g, player, x, y, r, power);
-        if (h == HIT_WEAK) hit = 1;
+        if (h == HIT_WEAK) { hit = 1; game_spark(g, x, y, power > 1 ? 46 : 20); }
         else if (h == HIT_ARMOR) {
             game_particles(g, x, y, 3, 0xC0C0C0FF, 90, 3, 0);
             if (rand() % 6 == 0) game_popup(g, x, y, 0xA0A0A0FF, "TINK");
@@ -184,6 +191,8 @@ void game_update_systems(Game *g, float dt) {
     }
     for (int i = 0; i < MAX_SPLATS; i++)
         if (g->splats[i].t > 0) g->splats[i].t -= dt;
+    for (int i = 0; i < MAX_SPARKS; i++)
+        if (g->sparks[i].t > 0) g->sparks[i].t -= dt;
     if (g->banner_t > 0) g->banner_t -= dt;
     if (g->team_flash > 0) g->team_flash -= dt;
     if (g->boss_hit_flash > 0) g->boss_hit_flash -= dt;
@@ -196,6 +205,7 @@ void game_clear_systems(Game *g) {
     memset(g->parts, 0, sizeof g->parts);
     memset(g->pops, 0, sizeof g->pops);
     memset(g->splats, 0, sizeof g->splats);
+    memset(g->sparks, 0, sizeof g->sparks);
     g->banner_t = 0;
 }
 
@@ -207,13 +217,10 @@ void game_draw_projectiles(Game *g) {
         /* danger ring grows as it approaches */
         if (p->z > 0.55f) ring(p->x, p->y, r + 6 + 4 * sinf(g->time * 20), col_alpha(0xFF3030FF, (p->z - 0.55f) * 2), 3);
         if (p->kind && g->boss && g->boss->draw_proj) { g->boss->draw_proj(g, p); continue; }
-        disc(p->x + r * 0.15f, p->y + r * 0.2f, r, 0x00000060);
-        disc(p->x, p->y, r, p->color);
-        for (int k = 0; k < 4; k++) {
-            float a = p->spin + k * M_PI / 2;
-            disc(p->x + cosf(a) * r * 0.8f, p->y + sinf(a) * r * 0.8f, r * 0.35f, p->color);
-        }
-        disc(p->x - r * 0.3f, p->y - r * 0.3f, r * 0.25f, 0xFFFFFF90);
+        /* default projectile: Kraken ink, or a water spout when it splashes water */
+        int water = p->splat && ((p->splat >> 8) & 0xFF) > ((p->splat >> 24) & 0xFF);
+        ellipse(p->x + r * 0.2f, p->y + r * 0.35f, r * 0.9f, r * 0.6f, 0x00000050);
+        spr(water ? SPR_SPOUT : SPR_INK, p->x, p->y, r * 1.25f, 1, water ? -p->spin * 1.5f : sinf(p->spin) * 0.3f, WHITE);
     }
 }
 
@@ -223,6 +230,12 @@ void game_draw_particles(Game *g) {
         if (p->life <= 0) continue;
         float t = p->life / p->max_life;
         disc(p->x, p->y, p->size * (0.4f + 0.6f * t), col_alpha(p->color, t));
+    }
+    for (int i = 0; i < MAX_SPARKS; i++) {
+        Spark *s = &g->sparks[i];
+        if (s->t <= 0) continue;
+        float u = s->t / 0.18f;
+        spr(SPR_SPARK, s->x, s->y, s->size * (1.4f - 0.6f * u), 1, s->ang, col_alpha(WHITE, 0.5f + 0.5f * u));
     }
     for (int i = 0; i < MAX_POPUPS; i++) {
         Popup *p = &g->pops[i];
@@ -235,12 +248,14 @@ void game_draw_splats(Game *g) {
         Splat *s = &g->splats[i];
         if (s->t <= 0) continue;
         float a = clampf(s->t / 1.0f, 0, 1) * 0.92f;
-        u32 c = col_alpha(s->color ? s->color : 0x1A0A2AFF, a);
-        disc(s->x, s->y, s->r, c);
-        for (int k = 0; k < 7; k++) {
-            float ang = k * 0.9f + i;
-            disc(s->x + cosf(ang) * s->r * 0.9f, s->y + sinf(ang) * s->r * 0.9f + (2.5f - s->t) * 12 * (k % 2),
-                 s->r * 0.35f, c);
+        u32 c = s->color;
+        int id = SPR_SPLAT_INK;
+        if (c) {
+            int r = (c >> 24) & 0xFF, gg = (c >> 16) & 0xFF, b = (c >> 8) & 0xFF;
+            id = b > r && b > gg - 10 ? SPR_SPLAT_WATER : SPR_SPLAT_DUST;
+            a *= clampf((c & 0xFF) / 160.0f + 0.35f, 0, 1);
         }
+        float grow = 1 + (2.5f - s->t) * 0.08f;
+        spr(id, s->x, s->y + (2.5f - s->t) * 6, s->r * 1.3f * grow, 1, i * 1.3f, col_alpha(WHITE, a));
     }
 }

@@ -4,3 +4,4 @@ build/
 *.map
 dist/
 test-out/
+tools/__pycache__/
