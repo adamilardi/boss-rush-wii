@@ -9,11 +9,11 @@ Up to 4 players point their Wii Remotes at the TV and shoot giant bosses togethe
 | **Kraken Attack** - giant sea monster rising from a stormy ocean | playable |
 | **Megajaw: Fountain Fury** - giant great white at the Unisphere in Flushing Meadows-Corona Park, Queens | playable |
 | **Old Man Grindz: Dead Wheels** - zombie skate session at the Flushing Meadows skatepark, Queens | playable |
-| **Mega Robot** - giant mechanical menace | COMING SOON |
-| **Dragon King** - fantasy fire-breathing finale | COMING SOON |
-| **BOSS RUSH** - every finished boss in order (Kraken, Megajaw, Old Man Grindz); team heals 30 HP between bosses | playable |
+| **Mega Robot: Street Sweep** - a rail-shooter drive that stops at the pier, the Unisphere and the skatepark to shoot the thugs, ending in a giant robot street fight | playable |
+| **Corona Park Crawl** - walk Flushing Meadows-Corona Park in its real layout: food vendors on Meadow Lake, theatre people at the Queens Theatre, soccer players on the south fields, park workers at Willow Lake, skateboarders at the north skatepark, then Megajaw in the Unisphere fountain | playable |
+| **BOSS RUSH** - every finished boss in order (Kraken, Megajaw, Old Man Grindz, Mega Robot, Corona Park); team heals 30 HP between bosses | playable |
 
-Pick one on the title screen with D-pad left/right. Each boss is a single source file
+Pick one on the title screen with D-pad left/right. Each encounter has a boss definition
 (see [Adding a boss](#adding-a-boss)).
 
 Original game by Adam Ilardi. Since v0.4 the bosses, minions, projectiles, backgrounds, logo and icon are painted
@@ -24,6 +24,18 @@ v0.5 adds an animation pass: extra key poses made with reference images, strip-d
 upper bodies, anticipation, squash and stretch, hit-stop, new particles, rumble, and a spinning Unisphere. See
 [docs/ANIMATION.md](docs/ANIMATION.md) for the research and choices. Clips: `docs/media/anim-*.mp4`.
 
+A later polish pass adds UI sounds (menu tick, join chirp, fight-start fanfare, pause blip, charge-ready
+ding), a title backdrop that previews the selected boss with a popping select panel and player slots, a
+low-team-HP red edge warning, phase percentages on the boss bar, damage numbers that pop and settle, and a
+results screen that slides in with team totals, an S-to-D rank, confetti, and a boxed pause panel.
+
+The 1.0 release adds the mega laser (button **1**: a BFG-style beam with limited shots that refill at boss
+phase changes), an attract demo that starts after 25 idle seconds on the title (two bots play the selected
+boss; press any button to take over), repainted Corona Park stop backdrops from real reference photos with the NY State Pavilion
+skyline in the walk, a pause menu that can restart the boss or go back to title, a calm-mode toggle
+(button **2** while paused: less flashing, shake, and hit-stop), and best clear times and ranks saved to
+`sd:/bossrush/save.txt` and shown on the title screen.
+
 ![title](docs/screens/anim-title.png)
 ![kraken open beak](docs/screens/anim-kraken-open-beak.png)
 ![megajaw globe](docs/screens/anim-megajaw-breach.png)
@@ -31,17 +43,25 @@ upper bodies, anticipation, squash and stretch, hit-stop, new particles, rumble,
 
 Before/after the art upgrade: `docs/screens/art-before-*.png` vs `docs/screens/art-after-*.png`.
 
+Megajaw now breaches around the Unisphere as a lit low-poly model. Its bite turns toward the camera, and the eyes, gills, jaw and shadow move with the mesh. The sprite characters use eight-frame CMPR motion tracks baked from the existing painted poses.
+
+## Display
+
+The game follows the Wii aspect setting at startup. Press **2** on the title screen to switch between 4:3 and 16:9. Widescreen expands the visible arena and keeps the crosshairs round. On a compatible display, select **EDTV/HDTV (480p)** in Wii Settings and use a component connection. The game disables the vertical copy filter before presenting each frame.
+
 ## Controls (Wii Remote, held pointing at the TV)
 
 | Button | Action |
 | --- | --- |
 | Point | Move your crosshair (P1 blue, P2 red, P3 green, P4 yellow) |
-| A | Join on the title screen. In a fight: shoot, or hold for auto-fire |
+| A | Join on the title screen, or drop into a fight in progress. In a fight: shoot, or hold for auto-fire |
 | B (hold, release) | Charge a big blast (about 0.8 s). It hits everything in a wide circle for 6x damage |
-| D-pad left/right | Pick a boss on the title screen (Kraken, Megajaw, Old Man Grindz, Mega Robot, Dragon King, or BOSS RUSH = all finished bosses in order) |
+| 1 | Mega laser: a huge BFG-style beam with a wide blast and bonus damage on weak points. Limited shots: you start each boss with 1 (max 2 carried) and earn +1 each time the boss crosses 60% and 25% HP. Cyan pips under your damage number show your shots. It will not fire (or spend a shot) while your rail-level magazine is reloading. Careful around civilians in the rail levels: the wide blast can hit them too |
+| D-pad left/right | Pick a boss on the title screen (Kraken, Megajaw, Old Man Grindz, Mega Robot, Corona Park, or BOSS RUSH = all finished bosses in order) |
 | D-pad (no pointer) | If the sensor bar can't see your remote, the D-pad nudges the crosshair |
+| 2 | Switch aspect ratio on the title screen |
 | + | Start (title), back to title (game over) |
-| - | Pause / resume |
+| - | Pause / resume. In pause: **2** toggles calm mode (less flashing, shake and hit-stop), **A** twice restarts the current boss at its starting team HP, **+** back to title |
 | HOME | Quit back to the Homebrew Channel (works on every screen) |
 
 You need the sensor bar for pointing. Every player who wants in presses A on the title screen,
@@ -70,7 +90,7 @@ separate animated sprites.
 
 * **Fin circling (can't be hit):** Megajaw swims around the pool with only its fin showing. Shots at the fin just go "TINK".
 * **Breach:** a dotted red arc and a ring show where it will leap from and where it will land. Then it arcs across the
-  screen, passing in front of the globe. While it's in the air:
+  screen, rounding the globe from its far side to its near side. While it's in the air:
   * the **eye** (yellow ring) and the **gills** (orange ring) are weak points;
   * the **mouth** (red ring, "x2") takes extra damage while it's open.
 * **Bite lunge:** it lines up on one spot, with a big red circle, a shrinking yellow timing ring and jaws opening wider.
@@ -113,6 +133,67 @@ steps and rails on the left, then a black railing fence, big sycamores, lamppost
   (25% and below: double board throws, bigger packs, more throwers).
 * Boss HP, rider count and the bail meter scale with player count.
 
+## How the Mega Robot Street Sweep works
+
+A walking rail shooter: you walk on foot between the other fights' locations and **stop** at each one:
+first the **Kraken pier**, then the **Unisphere park**, then the **skatepark**, and finally the end of
+the avenue for the robot. Between stops you walk a code-drawn corridor (scrolling floor joints, lamps,
+trees, fences and gate posts at the area boundaries) while the painted backdrops crossfade through the
+gates. A first-person pistol bobs at the bottom of the screen with your steps. Nobody drives - you just
+point and shoot.
+
+* **Stop and clear:** thugs pop up from behind that place's cover - fish crates and barrels on the pier,
+  hedges and barricades in the park, ledges and cones at the skatepark. They duck, rise, then aim with a
+  red laser and a closing ring (and a "!") before firing - shoot them first, or pop their shot out of the
+  air. Clear every thug and the car rolls on ("GO!") to the next stop. Pistol thugs take 1 hit, grenade
+  tossers 2, shotgun brutes 3 (they fire a 3-shell fan). Shots into the cover itself just splinter it.
+* **Headshots** drop a pistol thug or tosser instantly for bonus damage - and every thug knocked out hurts
+  the robot a little, so the drive-up is already chipping its HP bar.
+* **Civilians** sometimes wave from behind cover ("CIVILIAN!"). Shooting one costs the team 5 HP - hold fire.
+* **12-round magazine** per player (pips bottom-right): empty it and your remote auto-reloads for 0.75 s.
+  Charged B blasts still work and hit a wide circle.
+* **The Mega Robot** waits at the end of the avenue, the one fully code-drawn backdrop (street, buildings and skyline). Weak points: the glowing chest **CORE** and the red
+  **VISOR**; its shoulder **CANNONS** (orange rings, HP bars) can be shot off - they rebuild after 9 s.
+  Everything else is armour ("TINK"). It strafes and fires cannon volleys you can shoot down.
+* **Phases:** 1 (above 60%), 2 **ALARMED** (missile fans, faster volleys, two backup thugs roll in),
+  3 **RAMPAGE** (it rushes the camera: fill the **STOP IT!** meter by hitting the core while it charges,
+  or take a 12 HP slam).
+* Boss HP scales with player count.
+
+## How the Corona Park crawl works
+
+A walking tour of Flushing Meadows-Corona Park (the Unisphere's home) in the Street Sweep engine. The
+route follows the real park, west to east and back to the centre: between stops you walk on foot
+through a 3D version of the park - path, grass, tree avenue, lamps, Meadow Lake and Willow Lake
+beside the path, food carts, the Queens Theatre block, soccer goals, works sheds, the skate fence
+and the Unisphere globe ahead - fighting waves that spawn on the path as you advance. When you
+stop, the pre-rendered painted backdrop of that place takes over. Nobody drives; point and shoot.
+The stop backdrops (Meadow Lake reeds and food carts, the Queens Theatre glass
+drum and white Theaterama tower, the south soccer fields with benches and lamps,
+willow-shaded Willow Lake with its works shed) are painted from real Corona Park
+reference photos kept in `art/ref/park_*.jpg`, and the walk itself now carries the
+New York State Pavilion's disc-topped towers and yellow Tent of Tomorrow ring on
+the western horizon, the Arthur Ashe stadium bowl to the south-east, rowboats
+and a dragon boat on Meadow Lake, and reed beds on Willow Lake.
+
+* **Meadow Lake:** food vendors lob hot dogs from behind food carts (the cook is a 3-hit heavy).
+* **Queens Theatre:** thespians throw pies (2 HP to pop), a knight in prop armour goes heavy, and a
+  civilian waits in the wings. Cover is prop crates and a curtain, with a red carpet on the deck.
+* **Soccer Fields** (the south fields): fast players drive balls in flat and low; the goalie is the
+  heavy (three-ball fan). Cover is benches and a goal frame, on a grass pitch.
+* **Willow Lake works:** grounds crew throw wrenches from behind barricades; the foreman (heavy)
+  sprays three tools at once.
+* **Skatepark** (north): skateboarders launch boards (2 HP to pop) from ledges and cones.
+* Civilians (joggers, birders) wander some stops - shooting one costs 5 team HP, and they scatter when
+  you move on. Headshots drop fast/medium pests in one hit; every pest knocked out chips the shark's HP.
+* **The Fountain (finale):** Megajaw has claimed the Unisphere pool. She circles (fin only), telegraphs
+  a breach with a red ring, then arcs across the pool - hit her **eye** (yellow) or **open mouth** (red)
+  while she is airborne. Her bite lunge shows a **STOP IT!** meter: fill it during the line-up for a
+  stopped bonus (+25), or take an 18 HP chomp. Hammerheads leap the barriers between attacks (shoot them
+  out of the air for a bonus; spitters lob waterspout globs). Phases: 1 (>60%), 2 FRENZY (<=60%),
+  3 FEEDING FRENZY (<=25%: double breaches, more hammerheads).
+* Boss HP scales with player count. With 2 accurate bots the crawl takes about 95 s.
+
 ## Install on the Wii
 
 1. Unzip `boss-rush-wii-sd.zip` onto the **root** of the SD card, so you end up with:
@@ -149,23 +230,32 @@ Build flavors (via `EXTRA_CFLAGS`):
 
 * default: the real game (`boot.dol`).
 * `make EXTRA_CFLAGS=-DAUTOPLAY`: demo build. Two bot players join and fight by themselves. Used for emulator testing.
-  `-DAUTOPLAY_BOSS=<index>` picks the boss (0 Kraken, 1 Megajaw, 2 Old Man Grindz, 5 = BOSS RUSH). `tools/build.sh`
-  makes all four (`dist/boss-rush-demo.dol`, `-megajaw.dol`, `-grindz.dol`, `-rush.dol`).
+  `-DAUTOPLAY_BOSS=<index>` picks the boss (0 Kraken, 1 Megajaw, 2 Old Man Grindz, 3 Mega Robot, 4 Corona Park, 5 = BOSS RUSH). `tools/build.sh`
+  makes all six (`dist/boss-rush-demo.dol`, `-megajaw.dol`, `-grindz.dol`, `-robot.dol`, `-park.dol`, `-rush.dol`).
 * `make EXTRA_CFLAGS=-DINPUT_DEBUG`: shows raw Wii Remote button bits on the title screen.
 
 ### Testing in Dolphin (headless)
 
 `tools/dolphin_test.sh <dol> <seconds> <interval> <out-prefix>` boots a .dol in Dolphin under Xvfb and saves
-screenshots (needs `dolphin-emu`, `xvfb`, `imagemagick`). For real input, Dolphin's emulated Wii Remote can map
+screenshots (needs `dolphin-emu`, `xvfb`, `imagemagick` or `scrot`). For real input, Dolphin's emulated Wii Remote can map
 IR to the mouse cursor and buttons to mouse clicks, and you drive it with `xdotool`.
 `tools/dolphin_clip.sh <dol> <start-secs> <clip-secs> <out.mp4>` records a short clip with ffmpeg.
+
+For a hardware-close pass, `tools/dolphin_hwtest.sh <dol> <seconds> <interval> <out-prefix> [jit|interp]`
+runs the same screenshots with accuracy settings instead of speed ones: low-level DSP audio emulation (`-a LLE`, so the
+mixer, loop seams and voice limits behave like hardware), deterministic GPU sync, and no idle skipping - plus an
+optional CPU-interpreter mode. Both run slower than real time on most hosts; they are for catching hangs, audio
+glitches and wrong-speed behaviour, not lap times. Still not hardware: no real Wii Remote IR/BT latency or rumble
+(use Dolphin Bluetooth passthrough with a real remote and sensor bar for that), and no 486 MHz speed ceiling. The
+gold standard remains booting `boot.dol` on a real Wii from the SD zip via the Homebrew Channel - that is also the
+only way to check pointer feel, rumble, audio levels on a TV, 480i/480p output, and frame rate on the actual CPU.
 
 ### Balance simulator (no Wii or emulator needed)
 
 `tools/sim.sh <boss index> <seeds> [bots]` compiles the game logic natively (tools/sim has stand-ins for libogc/GRRLIB),
 runs the same autoplay bots at faster than real time, and prints win rate, fight time, team HP left, and how the team
 got hurt. Example: `tools/sim.sh 1 100 2` is Megajaw with 2 bots over 100 random seeds. It matches Dolphin (the Kraken
-takes about 36 s in both).
+takes about 30 s in both).
 
 Note: pressing HOME inside Dolphin shows an "unknown instruction" error. That's expected when you boot a .dol
 directly, because there is no Homebrew Channel to return to. On the real Wii, `exit(0)` goes back to the HBC.
@@ -178,12 +268,14 @@ source/
   game.h         shared types + the BossDef interface
   game.c         systems every boss shares: shots, enemy projectiles, particles, popups, ink splats, damage
   gfx.c/.h       drawing helpers (text, gradients, thick lines, rings, bars)
-  art.c/.h       sprite atlases + backgrounds: per-boss texture loading, sprite/ribbon/silhouette drawing
+  art.c/.h       sprite atlases + backgrounds: per-boss texture loading, sprite/ribbon/silhouette drawing (`art_bg_pan` pans a backdrop for the rail level)
   art_gen.h      generated by tools/process_art.py: sprite table (atlas rect, origin, pixels per unit)
   bosses.c       BOSS_TABLE: boss order for boss-select and BOSS RUSH
   boss_kraken.c  the Kraken
   boss_megajaw.c Megajaw: Fountain Fury (also owns the hammerhead minions and geysers)
   boss_grindz.c  Old Man Grindz: Dead Wheels (owns the zombie riders, skatepark obstacles and thrown-item art)
+  boss_rail.c    Mega Robot: Street Sweep (the walking rail-shooter: gates between the Kraken/Megajaw/Grindz backdrops, thugs at each stop, code-drawn street + robot finale)
+  boss_park.c    Corona Park Crawl (same walk engine, six stops in the real park layout: Meadow Lake vendors, Queens Theatre, south soccer fields, Willow Lake works, north skatepark, then the Megajaw fountain finale)
 data/font.png    generated tile font (tools/make_assets.py)
 data/atlas_*.png sprite atlases, data/bg_*.jpg painted 640x480 backgrounds (tools/process_art.py)
 art/src          raw Grok Imagine renders on flat chroma backgrounds (the source of every sprite)
@@ -192,10 +284,10 @@ sd/apps/bossrush meta.xml + icon.png for the Homebrew Channel (boot.dol is copie
 
 ## Adding a boss
 
-1. Create `source/boss_robot.c` and fill in a `BossDef`:
+1. Create `source/boss_example.c` and fill in a `BossDef`:
    ```c
-   const BossDef BOSS_MEGA_ROBOT = {
-       .name = "MEGA ROBOT", .tagline = "Giant mechanical menace", .implemented = 1,
+   const BossDef BOSS_EXAMPLE = {
+       .name = "EXAMPLE BOSS", .tagline = "Your boss one-liner", .implemented = 1,
        .base_hp = 400, .hp_per_extra_player = 180,
        .init = robot_init,           // reset your static state
        .update = robot_update,       // animate + attack; also runs while g->boss_dead (death animation)
@@ -206,7 +298,7 @@ sd/apps/bossrush meta.xml + icon.png for the Homebrew Channel (boot.dol is copie
        .demo_target = robot_target,  // optional, for the AUTOPLAY demo
    };
    ```
-2. In `bosses.c`, delete the placeholder `BOSS_MEGA_ROBOT`, add `extern const BossDef BOSS_MEGA_ROBOT;`,
+2. In `bosses.c`, add `extern const BossDef BOSS_EXAMPLE;`,
    and leave it in `BOSS_TABLE`. (`boss_megajaw.c` is a worked example that adds its own minions and hazards.) The Makefile picks up every `.c` file in `source/` on its own.
 3. Use the shared helpers instead of writing your own:
    * `game_damage_boss(g, player, amount, x, y)`: call it from `shoot()` when a weak point is hit. It handles HP, popups, credit, and death.
@@ -216,7 +308,7 @@ sd/apps/bossrush meta.xml + icon.png for the Homebrew Channel (boot.dol is copie
    * `boss_hp_frac(g)` tells you which phase you're in.
 
 The game owns players, shots, projectiles, the HP bars, phase banners, results, and BOSS RUSH sequencing.
-In BOSS RUSH the team heals 30 between bosses. A spawned projectile can carry a custom "landed" splash color: set `p->splat` on the `Proj` returned by
+Select any playable boss as your starting stage. After the defeat animation the team recovers up to 30 HP and automatically enters the next playable stage. Clearing the last playable boss opens the final results. A spawned projectile can carry a custom "landed" splash color: set `p->splat` on the `Proj` returned by
 `game_spawn_proj` (Megajaw uses water; 0 keeps the dark Kraken ink). To draw a projectile your own way (Grindz's spinning
 boards, wheels and handlebars), set `p->kind` to a nonzero value and give your `BossDef` a `.draw_proj` function. The game
 still draws the red "about to land" ring and handles hits.
@@ -229,7 +321,7 @@ Boss Rush was built by an AI assistant (Grok Bot), working with Adam Ilardi, who
 - **Extra poses:** new poses (open beak, bite, throw, launch, rider push, air and wipeout) were generated from the approved base sprite as a reference, changing one pose at a time. That's the usual indie approach for keeping AI characters on-model.
 - **Animation in code:** the Wii has no Spine or DragonBones runtime, so part rigging is done by hand in `source/art.c`. Sprites are sliced into strips and bent for tentacle sway, tail wiggle and beard and cardigan sway, with follow-through and easing.
 - **Game feel:** every boss attack has a wind-up, launches and landings squash and stretch, big hits freeze the action for 40–120 ms (crosshairs keep moving and inputs are buffered), and there are particles, rumble, screen shake and HP bars that drain smoothly.
-- **Wii budget:** 16-bit textures are loaded per boss, with peak texture memory around 3.6 MB. Making full frame-by-frame cycles from AI video was ruled out for memory.
+- **Wii budget:** The eight frames of each motion are sampled directly from CMPR textures embedded in the executable. Twelve tracks add 861 KiB in total. The stage atlases and backgrounds still load per boss.
 
 The research behind these choices, with sources, is in [`docs/ANIMATION.md`](docs/ANIMATION.md).
 
@@ -251,11 +343,13 @@ them to the same weak-point marks so hitboxes don't move. Pose sheets get a shad
 and reused as the `SPLASH` effect. The Unisphere is painted out of the Megajaw background (`bg_megajaw_noglobe.jpg`),
 and `globe_map.jpg` becomes `data/globe_map.png`, an equirectangular map that `art_globe()` wraps on a lit sphere.
 
-Textures are repacked to 16-bit when loaded (RGB5A3 for sprites, RGB565 for backgrounds), which halves memory.
+Run `python3 tools/bake_cycles.py` with Pillow, NumPy and SciPy to rebuild the registered CMPR tracks from the atlases. To use locked-camera footage, add `--clips DIRECTORY` and put FFmpeg on PATH. Name each trimmed action after its track (for example `kraken_body.mp4`). Frame the subject to match the track canvas and anchor in `source/cycle_data.h`, on a single flat background. The importer samples eight frames across the action and keys the background before compression. Missing clips use the registered painted key poses.
+
+The original atlas textures are repacked to 16-bit when loaded (RGB5A3 for sprites, RGB565 for backgrounds), which halves memory.
 
 Memory: the common atlas (projectiles, splats, sparks, jets, logo) and the Kraken/title background stay loaded.
 Each boss's atlas and background are loaded in its `init` (`art_load_boss`), which frees the other bosses' textures
-first, so at most about 3.6 MB of textures is resident (demo builds print TEX/free MEM1/MEM2 in the top-left).
+first. Demo builds show resident texture bytes, including the CMPR bank, and free MEM1/MEM2 in the top-left.
 
 Drawing API (`art.h`): `spr()` (scale, flip, rotate, tint), `spr_xy()` (separate x/y scale), `spr_sil()` (flat-color
 silhouette for hit flashes and telegraph tints), `spr_box()` (stretch into a rectangle), `spr_ribbon()` (bends a strip
@@ -269,21 +363,18 @@ a smoothstep weight keeps the anchored part still), `art_globe()` and `art_bg()`
 Old Man Grindz's numbers are at the top of `boss_grindz.c`: rider types (height, colors, ride, hits, speed) and spawn
 weights, obstacle footprints, per-phase attack interval, throw telegraph, slam hang time, rider rate/cap, thrower chance,
 item speed and skate-sesh size, plus `DMG_*`, `SLAM_NEED_*` and the weak-point damages. With 2 accurate bots he takes
-about 42 s and leaves roughly 55 HP on average (`tools/sim.sh 2 200 2`).
+about 33 s and leaves roughly 70 HP on average (`tools/sim.sh 2 200 2`).
 
 Megajaw's numbers are at the top of `boss_megajaw.c`: per-phase circle/telegraph/breach/bite times, hammerhead rate and
 cap, spit chance and spout speed, `DMG_BITE`, `BITE_NEED_*`, the weak-point damages and `HAM_KILL_DMG`. Use `tools/sim.sh`
-to check the effect. With 2 accurate bots Megajaw takes about 40 s and leaves roughly 68 HP on average.
+to check the effect. With 2 accurate bots Megajaw takes about 46 s and leaves roughly 50 HP on average.
 
 The Kraken's numbers are at the top of `boss_kraken.c`: attack interval, telegraph time, ink volley size and speed
 per phase, tip HP, and `DMG_SLAM` / `DMG_SWEEP` / `DMG_INK`. Boss HP is in the `BossDef`, and team HP is
-`TEAM_HP_MAX` in `game.h`. In Dolphin, two accurate bots beat the Kraken in about 35 s with roughly half the team HP
-left, so a real family will take longer.
+`TEAM_HP_MAX` in `game.h`. In Dolphin, two accurate bots beat the Kraken in about 30 s with roughly 40 HP left, so a real family will take longer.
 
 ## Known gaps
 
-* No sound or music yet.
+* Combat uses synthesized sound effects: shots and charged blasts, weak-hit ticks, projectile pops, armour tinks, block clangs, slam booms, phase roars, a reload click-clack, a civilian buzz, and a two-tone danger alarm (`game_warn`) on attack telegraphs - Kraken windups, Megajaw bites, Grindz throws/slams, and rail-level aims and robot attacks. Warning zones also blink faster and brighter as the strike lands. The title screen and every boss arena have a looping original track (eight bars each; the Mega Robot has its own synth loop). One Wii mixer voice loops each pre-rendered arrangement. The score source is in `tools/render_music.py` (FluidSynth and TimGM6mb); regenerate the loops with `python3 tools/render_music.py`.
 * Only tested in Dolphin, not yet on real hardware with real Wii Remotes and a sensor bar.
-* Animation uses key poses plus code deformation, not full frame-by-frame cycles, so a pose change can pop
-  (e.g. rider cruise to push). The AI pose sheets are close to the base sprites but not identical. 16-bit textures can
-  band slightly on gradients. No difficulty select. No widescreen mode (renders 4:3, 640x480).
+* Rider air and wipeout states still use individual poses. Compression can leave visible blocks on high-contrast edges. Difficulty is fixed.

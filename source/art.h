@@ -7,10 +7,15 @@
 #include <gccore.h>
 #include "art_gen.h"
 
-enum { ART_BG_KRAKEN, ART_BG_MEGAJAW, ART_BG_GRINDZ, ART_BG_COUNT };
+enum { ART_BG_KRAKEN, ART_BG_MEGAJAW, ART_BG_GRINDZ,
+       ART_BG_PARK_MEADOW, ART_BG_PARK_THEATRE, ART_BG_PARK_SOCCER, ART_BG_PARK_WILLOW, /* Corona Park stops */
+       ART_BG_COUNT };
 enum { ART_BOSS_KRAKEN, ART_BOSS_MEGAJAW, ART_BOSS_GRINDZ };
 
+int art_frame(int base, float progress);
+void art_shadow(int id, float x, float ground, float height, float scale, float dir);
 void art_init(void);                 /* common atlas + Kraken/title background */
+void art_load_bg(int which);         /* load one background only, keep the others (rail-level crossfades) */
 void art_load_boss(int which);       /* load one boss's atlas + background, free the others */
 unsigned art_tex_bytes(void);        /* texture memory currently loaded */
 
@@ -33,6 +38,10 @@ void spr_wave(int id, float x, float y, float sx, float sy, float dir, float ang
 /* Spinning lat/long globe (Megajaw's Unisphere). pass 0 = far side, 1 = near side. */
 void art_globe(float cx, float cy, float R, float rot, float tilt, int pass);
 /* Full-screen painted background, modulated by tint. */
-void art_bg(int which, float dy, u32 tint);
+void art_bg(int which, float time, u32 tint);
+/* Same painting, panned sideways by `pan` px (near layers move most; the
+ * strip is overscanned so +-85 px never shows an edge). For the rail level,
+ * where the camera trucks past a location while driving. */
+void art_bg_pan(int which, float pan, u32 tint);
 
 #endif

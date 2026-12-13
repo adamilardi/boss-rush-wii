@@ -17,9 +17,15 @@ cp boss-rush.dol dist/boss-rush-demo-megajaw.dol    # bots fight Megajaw
 make clean >/dev/null
 make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=2"
 cp boss-rush.dol dist/boss-rush-demo-grindz.dol     # bots fight Old Man Grindz
+make clean >/dev/null
+make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=3"
+cp boss-rush.dol dist/boss-rush-demo-robot.dol      # bots drive Street Sweep and fight the Mega Robot
 touch source/main.c
+make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=4"
+cp boss-rush.dol dist/boss-rush-demo-park.dol      # bots walk Corona Park: vendors to the shark
+make clean >/dev/null
 make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=5"   # 5 = BOSS_COUNT = BOSS RUSH entry
-cp boss-rush.dol dist/boss-rush-demo-rush.dol       # bots play Boss Rush: Kraken, Megajaw, Grindz
+cp boss-rush.dol dist/boss-rush-demo-rush.dol       # bots play Boss Rush: Kraken, Megajaw, Grindz, Mega Robot, Corona Park
 make clean >/dev/null
 make
 cp boss-rush.dol dist/boot.dol

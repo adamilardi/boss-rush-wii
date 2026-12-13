@@ -1,4 +1,8 @@
-# Animation notes (v0.5)
+# Animation notes
+
+The current build uses a perspective-projected, depth-tested mesh for Megajaw. The Kraken beak, hammerhead leap, Grindz attacks and eight rider pushes use eight-frame CMPR tracks. The checked-in frames were baked from the painted keys. The importer also supports keyed video clips. See the [art pipeline](../README.md#art-pipeline).
+
+## v0.5 design notes
 
 What indie developers do in 2025-26 to animate AI-made 2D art, and what Boss Rush Wii uses on the Wii (GRRLIB, about 24 MB of usable MEM1, no skeletal runtime).
 

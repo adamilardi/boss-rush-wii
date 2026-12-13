@@ -20,6 +20,8 @@
 #include <math.h>
 #include <stdlib.h>
 #include "game.h"
+#include "sound.h"
+#include "megajaw_mesh.h"
 
 #define POOL_Y 392.0f
 #define POOL_RX 292.0f
@@ -34,7 +36,7 @@
 
 enum { S_CIRCLE, S_TELE, S_BREACH, S_BITE, S_RECOIL, S_DEAD };
 
-typedef struct { float x, y, c, s, sc, dir; } Pose;
+
 
 typedef struct {
     int active, hp, spitter, spat;
@@ -59,7 +61,7 @@ static struct {
     float ham_timer, gey_timer, wild;
     float soak[MAX_PLAYERS];
     /* animation only */
-    float globe_rot, hx[3], hy[3], ha[3], squash, fin_sink;
+    float globe_rot, fin_sink, yaw, depth;
     Hammer ham[MAX_HAMMER];
     Geyser gey[MAX_GEYSER];
 } J;
@@ -88,27 +90,13 @@ static const float SPOUT_SPEED[4] = {0, 0.55f, 0.62f, 0.70f};
 static float ease(float t) { t = clampf(t, 0, 1); return t * t * (3 - 2 * t); }
 static int nplayers(Game *g) { return g->num_players < 1 ? 1 : g->num_players; }
 
-static void pose_pt(const Pose *p, float lx, float ly, float *ox, float *oy) {
-    *ox = p->x + p->dir * p->sc * (lx * p->c - ly * p->s);
-    *oy = p->y + p->sc * (lx * p->s + ly * p->c);
+static SharkPose shark_pose(void) {
+    return (SharkPose){J.bx,J.by,520 / J.scale,J.dir,J.cs,J.sn,
+        cosf(J.yaw),sinf(J.yaw),J.open,J.t * (13 + 6*J.wild),
+        J.state == S_DEAD ? 4 : 26 + 14*J.wild};
 }
-
-static Pose shark_pose(void) { return (Pose){J.bx, J.by, J.cs, J.sn, J.scale, J.dir}; }
 
 static void set_state(int s, float dur) { J.state = s; J.st = 0; J.dur = dur; }
-
-/* local-space positions of the weak points (head points toward +x) */
-/* matched to the painted shark sprite (tools/process_art.py prints the mapping) */
-#define EYE_LX 64.0f
-#define EYE_LY -10.0f
-#define GILL_LX 15.0f
-#define GILL_LY 3.0f
-static void jaw_points(float open, float *cx, float *cy, float *ux, float *uy, float *lx, float *ly) {
-    *cx = 26; *cy = 18; *ux = 100; *uy = 10;
-    float vx = *ux - *cx, vy = *uy - *cy, c = cosf(open), s = sinf(open);
-    *lx = *cx + vx * c - vy * s;
-    *ly = *cy + vx * s + vy * c;
-}
 
 /* ------------------------------------------------------------------ setup */
 
@@ -124,22 +112,15 @@ static void megajaw_init(Game *g) {
     J.open = 0; J.hurt = 0; J.weak = 0; J.scale = 1; J.dir = 1;
     J.bx = 320; J.by = POOL_Y + 200; J.cs = 1; J.sn = 0;
     J.bite_done = 0;
-    J.globe_rot = 0; J.squash = 0; J.fin_sink = 0;
-    for (int k = 0; k < 3; k++) { J.hx[k] = J.bx; J.hy[k] = J.by; J.ha[k] = 0; }
+    J.globe_rot = J.fin_sink = J.yaw = J.depth = J.vx = J.vy = 0;
     game_banner(g, "MEGAJAW: FOUNTAIN FURY", 3.0f);
 }
 
 static void plan_breach(void) {
     int ltr = rand() & 1;
-    if (rand() % 4 == 0) { /* short hop */
-        J.x0 = frand(120, 300);
-        J.x1 = J.x0 + frand(150, 230);
-        J.H = frand(190, 230);
-    } else {
-        J.x0 = frand(50, 170);
-        J.x1 = frand(470, 590);
-        J.H = frand(230, 290);
-    }
+    J.x0 = frand(118, 158);
+    J.x1 = frand(490, 530);
+    J.H = frand(230, 280);
     if (!ltr) { float t = J.x0; J.x0 = J.x1; J.x1 = t; }
 }
 
@@ -163,14 +144,16 @@ static void begin_attack(Game *g) {
     } else if (!J.last_bite && (rand() % 1000) / 1000.0f < P_BITE[ph]) {
         plan_bite(g);
         J.last_bite = 1;
+        J.bx = J.bite_x; J.by = POOL_Y+180; J.yaw = .18f; J.open = 0;
         set_state(S_BITE, BITE_T[ph] + BITE_SNAP);
-        game_banner(g, "STOP THE BITE!", 1.3f);
     } else {
         plan_breach();
         J.last_bite = 0;
         J.combo = ph == 3 ? 1 : 0;
         set_state(S_TELE, TELE_T[ph]);
     }
+    sound_play(J.state == S_BITE ? SFX_BITE : SFX_BREACH);
+    if (J.state == S_BITE) game_warn(g);
 }
 
 static void splash(Game *g, float x, float y, int n) {
@@ -277,6 +260,7 @@ static void update_geysers(Game *g, float dt) {
                 int p = rand() % MAX_PLAYERS, tries = 8;
                 while (!g->pl[p].joined && tries--) p = rand() % MAX_PLAYERS;
                 x = g->pl[p].joined ? clampf(g->pl[p].x + frand(-30, 30), 70, 570) : frand(100, 540);
+                sound_play(SFX_GEYSER);
                 first = x;
             } else {
                 do x = frand(80, 560); while (fabsf(x - first) < 140);
@@ -286,18 +270,33 @@ static void update_geysers(Game *g, float dt) {
     }
 }
 
+/* A 270-degree arc around the sculpture, starting and ending on its far
+ * side. Perspective projects both the warning path and the moving body. */
+static void breach_path(float u, float *x, float *y, float *z) {
+    float a = (1.5f*u - .25f)*M_PI;
+    *z = 182*sinf(a);
+    float scale = 520/(650 - *z);
+    float mid = (J.x0 + J.x1)*.5f;
+    float start_scale = 520/(650 + 182*.70710678f);
+    float offset = (J.x1-J.x0)*.5f / (.70710678f*start_scale);
+    *x = mid - scale*offset*cosf(a);
+    *y = POOL_Y+50 - 4*(J.H+50)*u*(1-u);
+}
+
 static void update_pose_breach(Game *g, float dt) {
     float u = clampf(J.st / J.dur, 0, 1);
     float ox = J.bx, oy = J.by;
-    float Y0 = POOL_Y + 50, Hh = J.H + 50;
-    J.bx = lerpf(J.x0, J.x1, u);
-    J.by = Y0 - 4 * Hh * u * (1 - u);
+    breach_path(u,&J.bx,&J.by,&J.depth);
     J.vx = (J.bx - ox) / dt; J.vy = (J.by - oy) / dt;
-    float dydu = -4 * Hh * (1 - 2 * u), dxdu = J.x1 - J.x0;
-    float ang = atan2f(dydu, fabsf(dxdu));
-    J.cs = cosf(ang); J.sn = sinf(ang);
-    J.dir = dxdu >= 0 ? 1 : -1;
-    J.scale = 1.05f;
+    float nx, ny, nz;
+    breach_path(u+.001f,&nx,&ny,&nz);
+    float dx = nx-J.bx, dy = ny-J.by, dz = nz-J.depth;
+    /* Keep the model's local +Z flank visible as it rounds each end. */
+    J.dir = J.x1 > J.x0 ? 1 : -1;
+    float angle = atan2f(dy, J.dir*dx);
+    J.cs = cosf(angle); J.sn = sinf(angle);
+    J.yaw = atan2f(dz, sqrtf(dx*dx+dy*dy));
+    J.scale = 520/(650-J.depth);
     J.open = u > 0.2f && u < 0.8f ? 0.95f * sinf(M_PI * (u - 0.2f) / 0.6f) : 0;
     J.weak = u > 0.1f && u < 0.92f;
     if (rand() % 2 == 0) game_particles(g, J.bx, J.by + 10, 1, 0xFFFFFFC0, 70, 3, 400);
@@ -305,14 +304,8 @@ static void update_pose_breach(Game *g, float dt) {
 
 static void megajaw_update_logic(Game *g, float dt);
 static void megajaw_update(Game *g, float dt) {
-    float ox = J.bx, oy = J.by, oa = atan2f(J.sn, J.cs);
     megajaw_update_logic(g, dt);
-    /* animation only: globe spin (eases faster with the frenzy), breach trail, squash recovery */
     J.globe_rot += dt * (0.22f + 0.12f * J.phase + 0.25f * J.wild);
-    J.hx[2] = J.hx[1]; J.hy[2] = J.hy[1]; J.ha[2] = J.ha[1];
-    J.hx[1] = J.hx[0]; J.hy[1] = J.hy[0]; J.ha[1] = J.ha[0];
-    J.hx[0] = ox; J.hy[0] = oy; J.ha[0] = oa;
-    J.squash = lerpf(J.squash, 0, clampf(dt * 6, 0, 1));
     J.fin_sink = lerpf(J.fin_sink, J.state == S_TELE ? 1.0f : 0.0f, clampf(dt * 4, 0, 1));
 }
 
@@ -327,7 +320,7 @@ static void megajaw_update_logic(Game *g, float dt) {
         if (J.state != S_DEAD) {
             set_state(S_DEAD, 0);
             splash(g, J.bx, clampf(J.by, 100, POOL_Y), 40);
-            J.bx = 320; J.by = POOL_Y + 40; J.dir = 1; J.scale = 1.1f; J.open = 0.5f; J.weak = 0;
+            J.bx = 320; J.by = POOL_Y + 40; J.dir = 1; J.scale = 1.1f; J.yaw = 0.16f; J.open = 0.5f; J.weak = 0;
         }
         J.st += dt;
         J.by = lerpf(J.by, POOL_Y - 6 + sinf(J.t * 2) * 4, dt * 3);
@@ -347,6 +340,7 @@ static void megajaw_update_logic(Game *g, float dt) {
             game_hitstop(g, 0.1f);
             game_rumble(g, -1, 0.35f);
             game_banner(g, phase == 2 ? "FRENZY!" : "FEEDING FRENZY!", 2.2f);
+            sound_play(SFX_ROAR);
         }
     }
 
@@ -373,7 +367,6 @@ static void megajaw_update_logic(Game *g, float dt) {
             J.bx = J.x0; J.by = POOL_Y + 50;
             splash(g, J.x0, POOL_Y, 30);
             game_shake(g, 5);
-            J.squash = -1; /* bursts out stretched */
             update_pose_breach(g, dt);
         }
         break;
@@ -383,7 +376,6 @@ static void megajaw_update_logic(Game *g, float dt) {
         if (J.st >= J.dur) {
             splash(g, J.x1, POOL_Y, 36);
             game_shake(g, 7);
-            J.squash = 1;
             J.fin_x = J.x1; J.fin_y = POOL_Y + 8;
             J.weak = 0; J.open = 0;
             set_state(S_CIRCLE, 0);
@@ -393,30 +385,35 @@ static void megajaw_update_logic(Game *g, float dt) {
     case S_BITE: {
         float lineup = J.dur - BITE_SNAP;
         float u = clampf(J.st / J.dur, 0, 1);
-        J.scale = lerpf(1.1f, 1.7f, ease(u));
+        J.yaw = lerpf(.18f,1.28f,ease(u));
+        float distance = lerpf(660,425,ease(u)) - 105*ease((J.st-lineup)/BITE_SNAP);
+        J.scale = 520/distance;
         J.dir = J.bite_x < 320 ? 1 : -1;
-        float ang = -1.2f;
+        float ang = lerpf(-1.12f,-.12f,ease(u));
         J.cs = cosf(ang); J.sn = sinf(ang);
-        float rise = (1 - ease(J.st / 0.6f)) * 280;
-        float hx = J.bite_x, hy = J.bite_y + rise;
-        J.bx = hx - J.dir * J.scale * 70 * J.cs;
-        J.by = hy - J.scale * 70 * J.sn;
         J.open = J.st < lineup ? 1.15f * ease(J.st / (lineup * 0.85f)) : 1.15f * (1 - (J.st - lineup) / BITE_SNAP);
+        SharkPose pose = shark_pose();
+        float mx, my;
+        shark_target(&pose,SHARK_MOUTH,&mx,&my);
+        J.bx += J.bite_x - mx;
+        J.by += J.bite_y + (1-ease(J.st/.6f))*280 - my;
+        J.vx = J.vy = 0;
         J.weak = J.st > 0.3f && J.st < lineup;
         if (J.st < 0.6f && rand() % 2 == 0) game_particles(g, J.bite_x, POOL_Y, 2, 0xFFFFFFC0, 120, 4, 400);
         if (!J.bite_done && J.bite_dmg >= J.bite_need) {
             J.bite_done = 1;
             game_damage_boss(g, -1, 25, J.bite_x, J.bite_y - 40);
             game_popup(g, J.bite_x, J.bite_y - 70, 0x60FF60FF, "STOPPED!");
+            sound_play(SFX_BLOCK);
             splash(g, J.bite_x, J.bite_y, 30);
             game_shake(g, 8);
             game_hitstop(g, 0.1f);
             game_rumble(g, -1, 0.2f);
-            J.squash = 1;
             J.weak = 0;
             set_state(S_RECOIL, 0.9f);
             J.atk_timer = 1.8f;
         } else if (J.st >= J.dur) {
+            sound_play(SFX_SLAM);
             game_damage_team(g, DMG_BITE, J.bite_x, J.bite_y);
             game_popup(g, J.bite_x, J.bite_y - 60, 0xFF6060FF, "CHOMP!");
             game_shake(g, 18);
@@ -445,51 +442,20 @@ static void megajaw_update_logic(Game *g, float dt) {
 
 /* ------------------------------------------------------------------- draw */
 
-/* Frames: closed / open / bite (jaws at full gape) / thrash (curled, after a
- * stopped bite and when beaten). The tail wiggles by mesh bending (cutout-style),
- * faster when wild; breaches stretch out of the water and squash on re-entry. */
-static void draw_shark(Game *g) {
-    Pose p = shark_pose();
-    float ang = atan2f(p.s, p.c);
-    int thrash = J.state == S_RECOIL && J.bite_done;
-    int id = thrash ? SPR_SHARK_THRASH : (J.open > 0.9f && J.state == S_BITE ? SPR_SHARK_BITE : (J.open > 0.3f ? SPR_SHARK_OPEN : SPR_SHARK));
-    float sq = J.squash, sx = p.sc * (1 - 0.1f * sq), sy = p.sc * (1 + 0.1f * sq);
-    float lineup = J.dur - BITE_SNAP;
-    float rx = 0, ry = 0;
-    if (J.state == S_BITE && J.st > lineup - 0.35f && J.st < lineup) { /* anticipation: trembles before the snap */
-        rx = sinf(J.t * 70) * 3; ry = cosf(J.t * 63) * 2;
-    }
-    if (J.state == S_BITE && J.st >= lineup) { sx *= 1.12f; sy *= 1.12f; } /* the lunge */
-    u32 col = J.state == S_BITE ? 0xFFE8E8FF : WHITE;
-    if (thrash) {
-        float a = ang + sinf(J.st * 16) * 0.35f;
-        spr(id, p.x, p.y, p.sc, p.dir, a, col);
-    } else {
-        if (J.state == S_BREACH) /* smear: faint ghosts along the arc */
-            for (int k = 2; k >= 1; k--)
-                spr_wave(id, J.hx[k], J.hy[k], sx, sy, p.dir, J.ha[k], col_alpha(0xD8F0FFFF, 0.22f - k * 0.06f), 1, 0, 0, 0, 0, 0, 0);
-        float amp = (J.state == S_DEAD ? 3 : 7) + 6 * J.wild, spd = J.state == S_DEAD ? 4 : 13 + 6 * J.wild;
-        spr_wave(id, p.x + rx, p.y + ry, sx, sy, p.dir, ang, col, 0, 0, amp, 0.035f, J.t * spd, -30, -165);
-        if (J.hurt > 0) spr_wave(id, p.x + rx, p.y + ry, sx, sy, p.dir, ang, 0xFFFFFF90, 1, 0, amp, 0.035f, J.t * spd, -30, -165);
-    }
-    int weak = J.weak;
-    float cx, cy, ux, uy, lx, ly;
-    jaw_points(J.open, &cx, &cy, &ux, &uy, &lx, &ly);
-    float ex, ey;
-    pose_pt(&p, EYE_LX, EYE_LY, &ex, &ey);
-    if (J.state == S_BITE) disc(ex, ey, 4 * p.sc, 0xE02020C0);
-    float pulse = 0.5f + 0.5f * sinf(J.t * 9);
-    if (weak) {
-        ring(ex, ey, (16 + pulse * 3) * p.sc, 0xFFE040FF, 3);
-        float gx, gy;
-        pose_pt(&p, GILL_LX, GILL_LY, &gx, &gy);
-        ring(gx, gy, (22 + pulse * 3) * p.sc, 0xFF8040FF, 3);
-        if (J.open > 0.35f) {
-            float mx, my;
-            pose_pt(&p, (cx + ux + lx) / 3, (cy + uy + ly) / 3, &mx, &my);
-            ring(mx, my, (24 + pulse * 3) * p.sc, 0xFF4040FF, 3);
-            text_c(mx, my - 52 * p.sc, 0.5f, 0xFF8080FF, "x2");
-        }
+static void draw_shark(void) {
+    SharkPose p = shark_pose();
+    shark_mesh_draw(&p,J.hurt > 0);
+    if (!J.weak) return;
+    static const float radius[] = {16,22,24};
+    static const u32 colors[] = {0xFFE040FF,0xFF8040FF,0xFF4040FF};
+    float pulse = 1.5f + 1.5f*sinf(J.t*9);
+    for (int i=0; i<SHARK_TARGET_COUNT; ++i) {
+        if (i == SHARK_MOUTH && J.open <= .35f) continue;
+        float x,y;
+        float scale = shark_target(&p,i,&x,&y);
+        if (i == SHARK_EYE) glow(x,y,18*scale,0xFF762E80);
+        ring(x,y,(radius[i]+pulse)*scale,colors[i],3);
+        if (i == SHARK_MOUTH) text_c(x,y-52*scale,.5f,0xFF8080FF,"x2");
     }
 }
 
@@ -509,14 +475,12 @@ static void draw_fin(Game *g) {
 static void draw_hammer(Hammer *h) {
     float dir = (h->x1 - h->x0) >= 0 ? 1 : -1;
     float u = h->t / h->dur;
-    if (u < 0.45f) { /* rising: the arched leap frame, stretched along the jump at first */
-        float st = 1 + 0.25f * (1 - clampf(u / 0.2f, 0, 1));
-        spr_wave(SPR_HAMMER_LEAP, h->x, h->y, h->sc / st, h->sc * st, dir, h->ang + 0.45f, WHITE, 0, 0, 0, 0, 0, 0, 0);
-        if (h->hurt > 0) spr_wave(SPR_HAMMER_LEAP, h->x, h->y, h->sc / st, h->sc * st, dir, h->ang + 0.45f, 0xFFFFFFA0, 1, 0, 0, 0, 0, 0, 0);
-    } else { /* falling: straight body, tail thrashing */
-        spr_wave(SPR_HAMMER, h->x, h->y, h->sc * 1.12f, h->sc * 1.12f, dir, h->ang, WHITE, 0, 0, 6, 0.06f, J.t * 18 + h->phase, -10, -62);
-        if (h->hurt > 0) spr_sil(SPR_HAMMER, h->x, h->y, h->sc * 1.12f, dir, h->ang, 0xFFFFFFA0);
-    }
+    int id = art_frame(SPR_HAMMER_LEAP,(u-.25f)/.4f);
+    float bend = 6*ease((u-.32f)/.35f);
+    float ang = h->ang + .45f*(1-ease((u-.25f)/.4f));
+    art_shadow(id,h->x,lerpf(POOL_Y,500,u),fmaxf(0,POOL_Y-h->y),h->sc,dir);
+    spr_wave(id,h->x,h->y,h->sc,h->sc,dir,ang,WHITE,0,0,bend,.06f,J.t*18+h->phase,-10,-62);
+    if (h->hurt > 0) spr_sil(id,h->x,h->y,h->sc,dir,ang,0xFFFFFFA0);
     if (h->spitter) ring(h->x, h->y - 4 * h->sc, 34 * h->sc, col_alpha(0x4FB8F0FF, 0.6f + 0.3f * sinf(J.t * 10)), 2);
 }
 
@@ -566,12 +530,17 @@ static void draw_rings(int front) {
 
 static void megajaw_draw_back(Game *g) {
     (void)g;
-    art_bg(ART_BG_MEGAJAW, 0, J.phase >= 3 ? 0xFFE0D8FF : WHITE);
+    art_bg(ART_BG_MEGAJAW, J.t, J.phase >= 3 ? 0xFFAAA0FF : (J.phase == 2 ? 0xBAD3E8FF : WHITE));
     float tilt = 0.32f;  /* the axis leans back a little, like the real sculpture photographed from below */
+    if (J.state == S_BREACH && J.depth < 0) draw_shark();
     draw_rings(0);
     art_globe(GLOBE_X, GLOBE_Y, GLOBE_R, J.globe_rot, tilt, 0);
     art_globe(GLOBE_X, GLOBE_Y, GLOBE_R, J.globe_rot, tilt, 1);
     draw_rings(1);
+    if (J.state == S_BREACH || J.state == S_BITE) {
+        SharkPose pose = shark_pose();
+        shark_shadow(&pose,POOL_Y+9);
+    }
     draw_jets(0);
 }
 
@@ -581,26 +550,26 @@ static void megajaw_draw_boss(Game *g) {
         ellipse(J.x0, POOL_Y + 6, 20 + 70 * u, 6 + 14 * u, 0x0A4A6AB0);
     }
     if (J.state == S_BITE) {
-        float u = clampf(J.st / J.dur, 0, 1);
-        float b = 0.5f + 0.5f * sinf(J.t * (12 + 16 * u));
+        float b = 0.5f + 0.5f * sinf(J.st * 12);
         disc(J.bite_x, J.bite_y, 88, col_alpha(0xFF2020FF, 0.10f + 0.16f * b));
     }
     if (J.state == S_CIRCLE || J.state == S_TELE) draw_fin(g);
-    else if (J.state == S_BREACH || J.state == S_BITE || J.state == S_RECOIL || J.state == S_DEAD) draw_shark(g);
+    else if (J.state != S_BREACH || J.depth >= 0) draw_shark();
 }
 
 static void megajaw_draw_front(Game *g) {
+    (void)g;
     draw_jets(1);
     /* geysers */
     for (int i = 0; i < MAX_GEYSER; i++) {
         Geyser *ge = &J.gey[i];
         if (!ge->active) continue;
-        float blink = 0.35f + 0.35f * (sinf(J.t * (12 + ge->t * 10)) > 0);
+        float blink = 0.35f + 0.35f * (0.5f + 0.5f * sinf(ge->t * 12));
         if (ge->t < 1.3f) {
-            rect(ge->x - 40, 70, 80, POOL_Y - 70, col_alpha(0xFF3030FF, blink * 0.35f));
-            rect_outline(ge->x - 40, 70, 80, POOL_Y - 70, col_alpha(0xFF3030FF, blink), 3);
+            rect(ge->x - 44, 0, 88, SCREEN_H, col_alpha(0xFF3030FF, blink * 0.35f));
+            rect_outline(ge->x - 44, 0, 88, SCREEN_H, col_alpha(0xFF3030FF, blink), 3);
             ellipse(ge->x, POOL_Y + 10, 44 + 6 * sinf(J.t * 20), 11, col_alpha(0xFFFFFFFF, 0.6f));
-            text_c(ge->x, 210, 1.6f, col_alpha(0xFFFF40FF, 0.5f + blink), "!");
+            text_c(ge->x, 95, 0.65f, WHITE, "MOVE AIM");
         } else {
             float u = (ge->t - 1.3f) / 1.0f;
             float h = POOL_Y - 55 - (u > 0.8f ? (u - 0.8f) * 5 * (POOL_Y - 55) * 0.6f : 0);
@@ -616,11 +585,11 @@ static void megajaw_draw_front(Game *g) {
     /* breach telegraph: dotted flight path, landing ring */
     if (J.state == S_TELE) {
         float u0 = clampf(J.st / J.dur, 0, 1);
-        float blink = 0.4f + 0.5f * (sinf(J.t * (10 + u0 * 20)) > 0);
-        float Y0 = POOL_Y + 50, Hh = J.H + 50;
+        float blink = 0.4f + 0.5f * (0.5f + 0.5f * sinf(J.st * 12));
         for (int k = 1; k < 18; k++) {
             float u = k / 18.0f;
-            float x = lerpf(J.x0, J.x1, u), y = Y0 - 4 * Hh * u * (1 - u);
+            float x,y,z;
+            breach_path(u,&x,&y,&z);
             disc(x, y, 4 + 2 * sinf(J.t * 8 + k), col_alpha(0xFF3030FF, blink));
         }
         ring(J.x1, POOL_Y + 6, 34, col_alpha(0xFF3030FF, blink), 3);
@@ -629,11 +598,12 @@ static void megajaw_draw_front(Game *g) {
     }
     if (J.state == S_BITE) {
         float lineup = J.dur - BITE_SNAP, u = clampf(J.st / lineup, 0, 1);
-        float blink = 0.5f + 0.4f * (sinf(J.t * (12 + 16 * u)) > 0);
+        float blink = 0.45f + 0.35f * u + 0.3f * sinf(J.st * (10 + 20 * u));
         ring(J.bite_x, J.bite_y, 88, col_alpha(0xFF2020FF, blink), 5);
-        ring(J.bite_x, J.bite_y, 88 * (1 - u) + 14, col_alpha(0xFFE040FF, 0.9f), 3);
+        ring(J.bite_x, J.bite_y, 88 * (1 - u) + 14, col_alpha(u > 0.8f ? 0xFF4030FF : 0xFFE040FF, 0.9f), 3);
         float f = clampf(J.bite_dmg / (float)J.bite_need, 0, 1);
-        text_c(J.bite_x, J.bite_y + 100, 0.7f, 0xFFE040FF, "STOP IT!");
+        text_c(clampf(J.bite_x, 145, 495), J.bite_y + 100, 0.7f, 0xFFE040FF,
+               J.st >= lineup ? "SNAP!" : (J.weak ? "SHOOT WEAK SPOTS!" : "BITE INCOMING!"));
         bar(J.bite_x - 60, J.bite_y + 126, 120, 10, f, 0x60FF60FF, 0x400000FF);
     }
 }
@@ -666,18 +636,16 @@ static int megajaw_shoot(Game *g, int player, float x, float y, float r, int pow
         if (r < 20) return result;
     }
     if (J.weak && (J.state == S_BREACH || J.state == S_BITE)) {
-        Pose p = shark_pose();
-        float ex, ey, gx, gy, mx, my;
-        pose_pt(&p, EYE_LX, EYE_LY, &ex, &ey);
-        pose_pt(&p, GILL_LX, GILL_LY, &gx, &gy);
-        float cx, cy, ux, uy, lx, ly;
-        jaw_points(J.open, &cx, &cy, &ux, &uy, &lx, &ly);
-        pose_pt(&p, (cx + ux + lx) / 3, (cy + uy + ly) / 3, &mx, &my);
+        SharkPose p = shark_pose();
+        float ex,ey,gx,gy,mx,my;
+        float es = shark_target(&p,SHARK_EYE,&ex,&ey);
+        float gs = shark_target(&p,SHARK_GILLS,&gx,&gy);
+        float ms = shark_target(&p,SHARK_MOUTH,&mx,&my);
         int hit_any = 0, dmg = 0;
         float ax = x, ay = y;
-        if (near(ex, ey, ax, ay, (16 + 7) * p.sc + r)) { dmg += EYE_DMG * power; hit_any = 1; }
-        if (J.open > 0.35f && near(mx, my, ax, ay, 26 * p.sc + r)) { dmg += MOUTH_DMG * power; hit_any = 1; game_popup(g, mx, my - 30, 0xFF8080FF, "CHOMP x2"); }
-        if (near(gx, gy, ax, ay, 22 * p.sc + r)) { dmg += GILL_DMG * power; hit_any = 1; }
+        if (near(ex, ey, ax, ay, 23 * es + r)) { dmg += EYE_DMG * power; hit_any = 1; }
+        if (J.open > 0.35f && near(mx, my, ax, ay, 26 * ms + r)) { dmg += MOUTH_DMG * power; hit_any = 1; game_popup(g, mx, my - 30, 0xFF8080FF, "CHOMP x2"); }
+        if (near(gx, gy, ax, ay, 22 * gs + r)) { dmg += GILL_DMG * power; hit_any = 1; }
         if (hit_any) {
             game_damage_boss(g, player, dmg, ax, ay);
             J.hurt = 0.1f;
@@ -709,12 +677,11 @@ static int megajaw_demo_target(Game *g, int which, float *x, float *y) {
         if (bz >= 0) return 1;
     }
     if (J.weak && (J.state == S_BREACH || J.state == S_BITE)) {
-        Pose p = shark_pose();
-        float cx, cy, ux, uy, lx, ly, tx, ty;
-        jaw_points(J.open, &cx, &cy, &ux, &uy, &lx, &ly);
-        if (J.open > 0.35f && which % 2 == 0) pose_pt(&p, (cx + ux + lx) / 3, (cy + uy + ly) / 3, &tx, &ty);
-        else if (which % 2 == 0 || J.open <= 0.35f) pose_pt(&p, EYE_LX, EYE_LY, &tx, &ty);
-        else pose_pt(&p, GILL_LX, GILL_LY, &tx, &ty);
+        SharkPose p = shark_pose();
+        float tx,ty;
+        int target = SHARK_EYE;
+        if (J.open > .35f) target = which % 2 ? SHARK_GILLS : SHARK_MOUTH;
+        shark_target(&p,target,&tx,&ty);
         if (!in_geyser(tx)) { *x = tx + J.vx * 0.12f; *y = ty + J.vy * 0.12f; return 1; }
     }
     float bu = -1;
@@ -731,7 +698,7 @@ const BossDef BOSS_MEGAJAW = {
     .name = "MEGAJAW",
     .tagline = "Fountain Fury at the Unisphere",
     .implemented = 1,
-    .base_hp = 356,
+    .base_hp = 310,
     .hp_per_extra_player = 150,
     .init = megajaw_init,
     .update = megajaw_update,

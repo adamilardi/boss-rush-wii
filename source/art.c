@@ -3,6 +3,8 @@
 #include <math.h>
 #include <malloc.h>
 #include "art.h"
+#include "gfx.h"
+#include "cycles_cmpr.h"
 #include "atlas_common_png.h"
 #include "atlas_kraken_png.h"
 #include "atlas_megajaw_png.h"
@@ -10,6 +12,10 @@
 #include "bg_kraken_jpg.h"
 #include "bg_megajaw_jpg.h"
 #include "bg_grindz_jpg.h"
+#include "bg_park_meadow_jpg.h"
+#include "bg_park_theatre_jpg.h"
+#include "bg_park_soccer_jpg.h"
+#include "bg_park_willow_jpg.h"
 #include "globe_map_png.h"
 #include <string.h>
 
@@ -22,7 +28,8 @@ static const u8 *const ATLAS_DATA[ATLAS_COUNT] = {
     [ATLAS_COMMON] = atlas_common_png, [ATLAS_KRAKEN] = atlas_kraken_png,
     [ATLAS_MEGAJAW] = atlas_megajaw_png, [ATLAS_GRINDZ] = atlas_grindz_png,
 };
-static const u8 *const BG_DATA[ART_BG_COUNT] = {bg_kraken_jpg, bg_megajaw_jpg, bg_grindz_jpg};
+static const u8 *const BG_DATA[ART_BG_COUNT] = {bg_kraken_jpg, bg_megajaw_jpg, bg_grindz_jpg,
+    bg_park_meadow_jpg, bg_park_theatre_jpg, bg_park_soccer_jpg, bg_park_willow_jpg};
 
 static float clampf01(float v) { return v < 0 ? 0 : (v > 1 ? 1 : v); }
 
@@ -62,12 +69,16 @@ unsigned art_tex_bytes(void) {
     unsigned n = 0;
     for (int i = 0; i < ATLAS_COUNT; i++) n += tex_size(atlas[i]);
     for (int i = 0; i < ART_BG_COUNT; i++) n += tex_size(bg[i]);
-    return n + tex_size(globe);
+    return n + tex_size(globe) + cycles_cmpr_size;
 }
 
 void art_init(void) {
     atlas[ATLAS_COMMON] = load_spr(ATLAS_DATA[ATLAS_COMMON]);
     bg[ART_BG_KRAKEN] = load_bg(BG_DATA[ART_BG_KRAKEN]);
+}
+
+void art_load_bg(int which) {
+    if (!bg[which]) bg[which] = load_bg(BG_DATA[which]);
 }
 
 void art_load_boss(int which) {
@@ -112,10 +123,34 @@ static void unbind(void) {
     GX_SetVtxDesc(GX_VA_TEX0, GX_NONE);
 }
 
+/* Each frame is an independent, 32-byte-aligned CMPR texture. GX samples
+ * the embedded data directly. There is no decode or frame upload. */
+static const struct { unsigned offset; SpriteDef def; } cycles[SPR_COUNT] = {
+#include "cycle_data.h"
+};
+
+int art_frame(int base, float progress) {
+    return SPR_COUNT + 8*base + (int)(7*clampf01(progress)+.5f);
+}
+
+static const SpriteDef *sprite_def(int id) {
+    return id < SPR_COUNT ? &SPRITES[id] : &cycles[(id-SPR_COUNT)/8].def;
+}
+
+static const GRRLIB_texImg *sprite_texture(int id) {
+    if (id < SPR_COUNT) return atlas[SPRITES[id].atlas];
+    unsigned frame = id-SPR_COUNT, track = frame/8;
+    const SpriteDef *s = &cycles[track].def;
+    static GRRLIB_texImg tex;
+    tex.w = s->w; tex.h = s->h; tex.format = GX_TF_CMPR;
+    tex.data = (void *)(cycles_cmpr + cycles[track].offset + (frame%8)*s->w*s->h/2);
+    return &tex;
+}
+
 /* Quad with corners from local sprite px offsets via a 2x2 matrix. */
 static void quad(int id, float x, float y, float m00, float m01, float m10, float m11, u32 color, int sil) {
-    const SpriteDef *s = &SPRITES[id];
-    const GRRLIB_texImg *t = atlas[s->atlas];
+    const SpriteDef *s = sprite_def(id);
+    const GRRLIB_texImg *t = sprite_texture(id);
     if (!bind(t, sil)) return;
     float u0 = s->x / (float)t->w, v0 = s->y / (float)t->h;
     float u1 = (s->x + s->w) / (float)t->w, v1 = (s->y + s->h) / (float)t->h;
@@ -132,8 +167,15 @@ static void quad(int id, float x, float y, float m00, float m01, float m10, floa
     unbind();
 }
 
+void art_shadow(int id, float x, float ground, float height, float scale, float dir) {
+    float k = scale/sprite_def(id)->ppu;
+    float h = clampf01(height/220);
+    quad(id,x+height*.16f,ground,dir*k*(1-.16f*h),-.34f*k,0,.18f*k,
+         col_alpha(0x14233EFF,.42f-.24f*h),1);
+}
+
 static void pose_quad(int id, float x, float y, float scale, float dir, float ang, u32 color, int sil) {
-    float k = scale / SPRITES[id].ppu, c = cosf(ang), s = sinf(ang);
+    float k = scale / sprite_def(id)->ppu, c = cosf(ang), s = sinf(ang);
     quad(id, x, y, dir * k * c, -dir * k * s, k * s, k * c, color, sil);
 }
 
@@ -141,23 +183,23 @@ void spr(int id, float x, float y, float scale, float dir, float ang, u32 color)
 void spr_sil(int id, float x, float y, float scale, float dir, float ang, u32 color) { pose_quad(id, x, y, scale, dir, ang, color, 1); }
 
 void spr_xy(int id, float x, float y, float sx, float sy, float ang, u32 color) {
-    float p = SPRITES[id].ppu, c = cosf(ang), s = sinf(ang);
+    float p = sprite_def(id)->ppu, c = cosf(ang), s = sinf(ang);
     quad(id, x, y, sx / p * c, -sy / p * s, sx / p * s, sy / p * c, color, 0);
 }
 
 void spr_sil_xy(int id, float x, float y, float sx, float sy, float ang, u32 color) {
-    float p = SPRITES[id].ppu, c = cosf(ang), s = sinf(ang);
+    float p = sprite_def(id)->ppu, c = cosf(ang), s = sinf(ang);
     quad(id, x, y, sx / p * c, -sy / p * s, sx / p * s, sy / p * c, color, 1);
 }
 
 void spr_box(int id, float x, float y, float w, float h, u32 color) {
-    const SpriteDef *s = &SPRITES[id];
+    const SpriteDef *s = sprite_def(id);
     quad(id, x + s->ax * w / s->w, y + s->ay * h / s->h, w / s->w, 0, 0, h / s->h, color, 0);
 }
 
 void spr_ribbon(int id, const float *px, const float *py, int n, float halfw, u32 color, int sil) {
-    const SpriteDef *s = &SPRITES[id];
-    const GRRLIB_texImg *t = atlas[s->atlas];
+    const SpriteDef *s = sprite_def(id);
+    const GRRLIB_texImg *t = sprite_texture(id);
     if (n < 2 || !bind(t, sil)) return;
     float u0 = s->x / (float)t->w, u1 = (s->x + s->w) / (float)t->w;
     float v0 = s->y / (float)t->h, v1 = (s->y + s->h) / (float)t->h;
@@ -174,17 +216,57 @@ void spr_ribbon(int id, const float *px, const float *py, int n, float halfw, u3
     unbind();
 }
 
-void art_bg(int which, float dy, u32 tint) {
+void art_bg(int which, float time, u32 tint) {
     GRRLIB_texImg *t = bg[which];
     if (!t) return;
     if (!bind(t, 0)) return;
-    float x0 = -16, y0 = dy - 12, x1 = 656, y1 = 492 + dy; /* overscan so screen shake never shows an edge */
-    GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
-    GX_Position3f32(x0, y0, 0); GX_Color1u32(tint); GX_TexCoord2f32(0, 0);
-    GX_Position3f32(x1, y0, 0); GX_Color1u32(tint); GX_TexCoord2f32(1, 0);
-    GX_Position3f32(x1, y1, 0); GX_Color1u32(tint); GX_TexCoord2f32(1, 1);
-    GX_Position3f32(x0, y1, 0); GX_Color1u32(tint); GX_TexCoord2f32(0, 1);
-    GX_End();
+    /* Each horizontal layer samples its own part of the painting. The
+     * horizon masks the join. The ground stays registered to gameplay. */
+    static const float cuts[][2] = {{.50f,.76f},{.56f,.75f},{.49f,.66f},{.52f,.74f},{.54f,.72f},{.55f,.75f},{.50f,.73f}};
+    float bounds[] = {0,cuts[which][0],cuts[which][1],1};
+    static const float amplitude[] = {6,2,0};
+    for (int i=0;i<3;i++) {
+        float dx = amplitude[i]*sinf(time*.23f);
+        float left = -22-view_margin+dx, right = 662+view_margin+dx;
+        /* Feather each near layer over the previous one at the horizon. */
+        float v[] = {bounds[i]-(i ? .035f : 0),bounds[i],bounds[i+1]};
+        GX_Begin(GX_TRIANGLESTRIP,GX_VTXFMT0,6);
+        for (int row=0;row<3;row++) {
+            float y = -12+504*v[row];
+            u32 color = i && row==0 ? tint & 0xFFFFFF00 : tint;
+            GX_Position3f32(left,y,0); GX_Color1u32(color); GX_TexCoord2f32(0,v[row]);
+            GX_Position3f32(right,y,0); GX_Color1u32(color); GX_TexCoord2f32(1,v[row]);
+        }
+        GX_End();
+    }
+    unbind();
+}
+
+/* Panning variant for the rail level: layers shift by pan*factor (ground
+ * most, sky least) and each strip is overscanned 85 px per side so the
+ * painting edge never enters the frame. Slight horizontal squeeze is the
+ * price; keep |pan| <= 85. */
+void art_bg_pan(int which, float pan, u32 tint) {
+    GRRLIB_texImg *t = bg[which];
+    if (!t) return;
+    if (!bind(t, 0)) return;
+    static const float cuts[][2] = {{.50f,.76f},{.56f,.75f},{.49f,.66f},{.52f,.74f},{.54f,.72f},{.55f,.75f},{.50f,.73f}};
+    float bounds[] = {0,cuts[which][0],cuts[which][1],1};
+    static const float factor[] = {0.10f,0.35f,0.70f};
+    const float over = 85.0f;
+    for (int i=0;i<3;i++) {
+        float dx = pan*factor[i];
+        float left = -22-view_margin-over+dx, right = 662+view_margin+over+dx;
+        float v[] = {bounds[i]-(i ? .035f : 0),bounds[i],bounds[i+1]};
+        GX_Begin(GX_TRIANGLESTRIP,GX_VTXFMT0,6);
+        for (int row=0;row<3;row++) {
+            float y = -12+504*v[row];
+            u32 color = i && row==0 ? tint & 0xFFFFFF00 : tint;
+            GX_Position3f32(left,y,0); GX_Color1u32(color); GX_TexCoord2f32(0,v[row]);
+            GX_Position3f32(right,y,0); GX_Color1u32(color); GX_TexCoord2f32(1,v[row]);
+        }
+        GX_End();
+    }
     unbind();
 }
 
@@ -194,8 +276,8 @@ void art_bg(int which, float dy, u32 tint) {
  * local positions `from` and `to` (game units, same space as weak points). */
 void spr_wave(int id, float x, float y, float sx, float sy, float dir, float ang, u32 color, int sil,
               int axis, float amp, float freq, float phase, float from, float to) {
-    const SpriteDef *s = &SPRITES[id];
-    const GRRLIB_texImg *t = atlas[s->atlas];
+    const SpriteDef *s = sprite_def(id);
+    const GRRLIB_texImg *t = sprite_texture(id);
     if (!bind(t, sil)) return;
     const int N = 8;
     float kx = sx / s->ppu, ky = sy / s->ppu, c = cosf(ang), sn = sinf(ang);

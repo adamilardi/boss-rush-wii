@@ -29,6 +29,12 @@ static void start_boss(Game *g, int idx) {
     g->state = ST_INTRO; g->state_t = 0;
 }
 
+static int first_implemented_from(int idx) {
+    for (int i = idx; i < BOSS_COUNT; i++)
+        if (BOSS_TABLE[i]->implemented) return i;
+    return -1;
+}
+
 static void autoplay(Game *g, int bots, float dt) {
     for (int i = 0; i < bots; i++) {
         Player *p = &g->pl[i];
@@ -53,33 +59,64 @@ static void autoplay(Game *g, int bots, float dt) {
 extern int tally[64];
 int main(int argc, char **argv) {
     int boss = argc > 1 ? atoi(argv[1]) : 0, seeds = argc > 2 ? atoi(argv[2]) : 20, bots = argc > 3 ? atoi(argv[3]) : 2;
+    int rush = boss == BOSS_COUNT; /* BOSS RUSH: every boss in a row, as in main.c */
+    if (boss < 0 || boss > BOSS_COUNT || bots < 1 || bots > MAX_PLAYERS) {
+        fprintf(stderr, "usage: sim <boss 0..%d|%d=rush> <seeds> <players 1..%d>\n", BOSS_COUNT - 1, BOSS_COUNT, MAX_PLAYERS);
+        return 1;
+    }
+    int cur;
     int wins = 0; double tsum = 0, hpsum = 0; float tmin = 1e9, tmax = 0;
     const float dt = 1.0f / 60;
     for (int seed = 1; seed <= seeds; seed++) {
         srand(seed);
         memset(&G, 0, sizeof G);
+        memset(bot_tx, 0, sizeof bot_tx);
+        memset(bot_ty, 0, sizeof bot_ty);
+        memset(bot_retarget, 0, sizeof bot_retarget); /* seeds must not inherit aim state */
         for (int i = 0; i < bots; i++) join(&G, i);
         G.team_hp = TEAM_HP_MAX;
-        start_boss(&G, boss);
+        cur = rush ? first_implemented_from(0) : boss;
+        start_boss(&G, cur);
         int result = 0;
-        for (int f = 0; f < 60 * 240 && !result; f++) {
+        float rush_t = 0, dead_t = -1;
+        for (int f = 0; f < 60 * (rush ? 1200 : 240) && !result; f++) {
             if (G.hitstop > 0) { G.hitstop -= dt; continue; } /* hit-stop: everything holds, same as main.c */
             G.time += dt; G.state_t += dt;
             for (int i = 0; i < MAX_PLAYERS; i++) if (G.pl[i].fire_cd > 0) G.pl[i].fire_cd -= dt;
-            if (G.state != ST_INTRO || 1) autoplay(&G, bots, dt);
+            if (dead_t < 0) autoplay(&G, bots, dt); /* no shooting during the DEFEAT pause */
             if (G.state == ST_INTRO) { G.boss->update(&G, dt); if (G.state_t > 3.0f) { G.state = ST_FIGHT; G.state_t = 0; } }
             else if (G.state == ST_FIGHT) {
                 G.fight_time += dt;
+                if (rush && !G.boss_dead) rush_t += dt;
                 G.boss->update(&G, dt);
-                if (G.boss_dead) result = 1; else if (G.team_hp <= 0) result = -1;
+                if (G.boss_dead) {
+                    if (!rush) result = 1;
+                    else if (dead_t < 0) dead_t = 0; /* DEFEAT pause, as in main.c */
+                    else {
+                        dead_t += dt;
+                        if (dead_t > 3.5f) {
+                            int next = first_implemented_from(cur + 1);
+                            if (next < 0) result = 1;
+                            else {
+                                int heal = TEAM_HP_MAX - G.team_hp;
+                                if (heal > 30) heal = 30;
+                                G.team_hp += heal;
+                                cur = next;
+                                start_boss(&G, cur);
+                                dead_t = -1;
+                            }
+                        }
+                    }
+                } else if (G.team_hp <= 0) result = -1;
             }
             game_update_systems(&G, dt);
         }
+        float shown_t = rush ? rush_t : G.fight_time;
         printf("seed %2d: %-4s %5.1fs  teamHP %3d  phase-end boss %d\n", seed, result == 1 ? "WIN" : (result < 0 ? "LOSE" : "TIME"),
-               G.fight_time, G.team_hp, G.boss_hp);
-        if (result == 1) { wins++; tsum += G.fight_time; hpsum += G.team_hp; if (G.fight_time < tmin) tmin = G.fight_time; if (G.fight_time > tmax) tmax = G.fight_time; }
+               shown_t, G.team_hp, G.boss_hp);
+        if (result == 1) { wins++; tsum += shown_t; hpsum += G.team_hp; if (shown_t < tmin) tmin = shown_t; if (shown_t > tmax) tmax = shown_t; }
     }
-    printf("SUMMARY %s x%d bots: %d/%d wins", BOSS_TABLE[boss]->name, bots, wins, seeds);
+    printf("SUMMARY %s x%d bots: %d/%d wins", rush ? "BOSS RUSH" : BOSS_TABLE[boss]->name, bots, wins, seeds);
     if (wins) printf(", avg %.1fs (min %.1f max %.1f), avg team HP left %.0f", tsum / wins, tmin, tmax, hpsum / wins);
     printf("\n");
     printf("team hits by damage amount (all seeds):");

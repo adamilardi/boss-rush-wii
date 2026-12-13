@@ -16,7 +16,11 @@ PID=$!
 for ((t = EVERY; t <= SECS; t += EVERY)); do
   sleep "$EVERY"
   kill -0 $PID 2>/dev/null || { echo "dolphin exited early at ~${t}s"; break; }
-  import -window root -crop 640x480+0+0 "${OUT}-$(printf %03d $t).png"
+  if command -v import >/dev/null 2>&1; then
+    import -window root -crop 640x480+0+0 "${OUT}-$(printf %03d $t).png"
+  else
+    scrot -a 0,0,640,480 "${OUT}-$(printf %03d $t).png"
+  fi
 done
 kill $PID 2>/dev/null; wait $PID 2>/dev/null
 echo done

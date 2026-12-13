@@ -6,24 +6,14 @@
 extern const BossDef BOSS_KRAKEN;
 extern const BossDef BOSS_MEGAJAW;
 extern const BossDef BOSS_GRINDZ;
-
-/* Not built yet: shown on boss-select as COMING SOON. */
-static const BossDef BOSS_MEGA_ROBOT = {
-    .name = "MEGA ROBOT",
-    .tagline = "Giant mechanical menace",
-    .implemented = 0,
-};
-static const BossDef BOSS_DRAGON_KING = {
-    .name = "DRAGON KING",
-    .tagline = "Fantasy fire-breathing finale",
-    .implemented = 0,
-};
+extern const BossDef BOSS_MEGA_ROBOT; /* boss_rail.c: the Street Sweep rail level */
+extern const BossDef BOSS_PARK;      /* boss_park.c: the Corona Park walk */
 
 const BossDef *const BOSS_TABLE[] = {
     &BOSS_KRAKEN,
     &BOSS_MEGAJAW,
     &BOSS_GRINDZ,
     &BOSS_MEGA_ROBOT,
-    &BOSS_DRAGON_KING,
+    &BOSS_PARK,
 };
 const int BOSS_COUNT = sizeof(BOSS_TABLE) / sizeof(BOSS_TABLE[0]);

@@ -26,6 +26,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "game.h"
+#include "sound.h"
 
 #define FLOOR_Y 300.0f     /* back edge of the plaza (foot of the bank) */
 #define FRONT_Y 470.0f     /* riders reaching this line hit the team */
@@ -150,8 +151,6 @@ static float deck_height(int v) {
 /* rider sprites, same order as TYPES: cruise, push, air, wipeout frames */
 static const int RIDER_SPR[] = {SPR_R_GRANDPA, SPR_R_GRANDMA, SPR_R_CARDIGAN, SPR_R_BMX_MAN,
                                 SPR_R_SKATE_WOMAN, SPR_R_BMX_WOMAN, SPR_R_KID_CAP, SPR_R_KID_PIGTAILS};
-static const int RIDER_PUSH[] = {SPR_RP_GRANDPA_PUSH, SPR_RP_GRANDMA_PUSH, SPR_RP_CARDIGAN_PUSH, SPR_RP_BMX_MAN_PUSH,
-                                 SPR_RP_SKATE_WOMAN_PUSH, SPR_RP_BMX_WOMAN_PUSH, SPR_RP_KID_CAP_PUSH, SPR_RP_KID_PIGTAILS_PUSH};
 static const int RIDER_AIR[] = {SPR_RP_GRANDPA_AIR, SPR_RP_GRANDMA_AIR, SPR_RP_CARDIGAN_AIR, SPR_RP_BMX_MAN_AIR,
                                 SPR_RP_SKATE_WOMAN_AIR, SPR_RP_BMX_WOMAN_AIR, SPR_RP_KID_CAP_AIR, SPR_RP_KID_PIGTAILS_AIR};
 static const int RIDER_FALL[] = {SPR_RP_GRANDPA_TUMBLE, SPR_RP_GRANDMA_TUMBLE, SPR_RP_CARDIGAN_TUMBLE, SPR_RP_BMX_MAN_TUMBLE,
@@ -303,7 +302,7 @@ static void draw_rider(Game *g, Rider *r) {
     (void)g;
     float sc = rider_scale(r);
     int id = RIDER_SPR[r->type];
-    ellipse(r->x, r->y + 1, 24 * sc, 5 * sc, 0x00000048); /* shadow */
+    art_shadow(id,r->x,r->y+1,r->z,sc,r->dir);
     if (r->state == R_TUMBLE) { /* wipeout frame, spinning a bit less since the pose already sells the fall */
         id = RIDER_FALL[r->type];
         float cx = r->x, cy = r->y - r->z - 40 * sc, a = r->tum_rot * 0.55f * -r->dir, sn = sinf(a), cs = cosf(a);
@@ -322,7 +321,8 @@ static void draw_rider(Game *g, Rider *r) {
     /* push cycle: every ~1.2 s the rider kicks/pumps (push frame) then cruises */
     float cyc = fmodf(B.t * 0.85f + r->wob, 1.0f);
     int push = !air && cyc < 0.32f;
-    if (air) id = RIDER_AIR[r->type]; else if (push) id = RIDER_PUSH[r->type];
+    if (air) id = RIDER_AIR[r->type];
+    else id = art_frame(id,.5f+.5f*cosf(2*M_PI*cyc));
     float bob = 0.025f * sinf(B.t * 7 + r->wob);
     float sq = r->sq > 0 ? r->sq : 0, st = air ? 0.06f * clampf(r->vz / 300, -1, 1) : 0;  /* stretch up, squash on landing */
     float sx = sc * (1 + 0.22f * sq - st), sy = sc * (1 + bob - 0.25f * sq + st);
@@ -387,15 +387,16 @@ static void begin_attack(Game *g) {
         B.ty = frand(405, 430);
         B.fx = B.x; B.fy = B.y;
         B.slam_dmg = 0;
+        game_warn(g);
         B.slam_need = SLAM_NEED_BASE + SLAM_NEED_PER_PLAYER * (nplayers(g) - 1);
         set_state(B_LAUNCH, 0.8f);
-        game_banner(g, "BAIL HIM!", 1.2f);
     } else {
         B.throws_left = B.phase == 3 ? 2 : 1;
         float px, py;
         int who = game_nearest_player(g, 320, 300, &px, &py);
         B.tx = who >= 0 ? clampf(px + frand(-40, 40), 90, 550) : frand(120, 520);
         B.ty = who >= 0 ? clampf(py + frand(-30, 30), 200, 420) : frand(260, 400);
+        game_warn(g);
         set_state(B_THROW, THROW_T[B.phase]);
     }
 }
@@ -423,6 +424,7 @@ static void grindz_update(Game *g, float dt) {
             game_hitstop(g, 0.1f);
             game_rumble(g, -1, 0.35f);
             game_banner(g, phase == 2 ? "GNARLY!" : "DEAD MAN'S SESSION!", 2.2f);
+            sound_play(SFX_ROAR);
         }
     }
     B.st += dt;
@@ -442,6 +444,7 @@ static void grindz_update(Game *g, float dt) {
             Proj *p = game_spawn_proj(g, hx, hy - 30, B.tx, B.ty, ITEM_SPEED[B.phase] * 1.05f, 70, 52, 4 + (nplayers(g) > 2), DMG_BIGBOARD, 0x1E5FD0FF);
             if (p) { p->kind = PK_BIGBOARD; p->splat = 0xB0A89050; }
             game_popup(g, hx, hy - 60, 0xFF8040FF, "HEADS UP!");
+            sound_play(SFX_BREACH);
             if (--B.throws_left > 0) {
                 B.tx = clampf(B.tx + frand(-220, 220), 90, 550);
                 B.ty = frand(240, 410);
@@ -472,6 +475,7 @@ static void grindz_update(Game *g, float dt) {
         if (B.slam_dmg >= B.slam_need) {
             game_damage_boss(g, -1, 25, B.x, B.y - B.z - 120);
             game_popup(g, B.x, B.y - B.z - 170, 0x60FF60FF, "HE BAILED!");
+            sound_play(SFX_BLOCK);
             game_hitstop(g, 0.11f);
             game_rumble(g, -1, 0.25f);
             game_spark(g, B.x, B.y - B.z - 120, 70);
@@ -481,6 +485,7 @@ static void grindz_update(Game *g, float dt) {
     case B_DROP:
         B.z = lerpf(B.ty - 250, 0, u * u);
         if (u >= 1) {
+            sound_play(SFX_SLAM);
             game_damage_team(g, DMG_SLAM, B.x, B.y - 20);
             game_popup(g, B.x, B.y - 80, 0xFF6060FF, "SLAM!");
             game_shake(g, 18);
@@ -533,7 +538,7 @@ static void draw_obstacle(const Obstacle *o) {
 
 static void grindz_draw_back(Game *g) {
     (void)g;
-    art_bg(ART_BG_GRINDZ, 0, B.phase >= 3 ? 0xFFE8D8FF : WHITE);
+    art_bg(ART_BG_GRINDZ, B.t, B.phase >= 3 ? 0xFFB698FF : (B.phase == 2 ? 0xF7D7B8FF : WHITE));
 }
 
 static void grindz_draw_boss(Game *g) { (void)g; /* everything is depth-sorted in draw_front */ }
@@ -553,7 +558,7 @@ static void draw_grindz(Game *g) {
     (void)g;
     Pose p = boss_pose();
     float dh = deck_height(V_LONGBOARD);
-    ellipse(B.x, B.y + 2, 60 * p.sc / 2.4f, 12, 0x00000050);
+    art_shadow(SPR_GRINDZ,B.x,B.y+2,B.z,p.sc,p.dir);
     if (B.state == B_DEAD) { /* flat on his back, board rolled away */
         Pose bp = mkpose(B.x + 80, B.y, 0, p.sc, 1);
         draw_board(&bp, 3, WHITE);
@@ -567,8 +572,10 @@ static void draw_grindz(Game *g) {
     Pose fp = p; fp.y -= dh * p.sc * p.c; fp.x += p.dir * dh * p.sc * p.s;
     /* frames: cruise body, throw wind-up (arms overhead), launch/air pose */
     int air = B.state == B_LAUNCH || B.state == B_HANG || B.state == B_DROP || B.state == B_BAIL;
-    int id = B.state == B_THROW ? SPR_GRINDZ_THROW : (air && !(B.state == B_LAUNCH && B.st < B.dur * 0.35f) ? SPR_GRINDZ_LAUNCH : SPR_GRINDZ);
     float u = B.dur > 0 ? clampf(B.st / B.dur, 0, 1) : 0;
+    int id = SPR_GRINDZ;
+    if (B.state == B_THROW) id = art_frame(SPR_GRINDZ_THROW,fminf(u*4,(1-u)*12));
+    else if (air) id = art_frame(SPR_GRINDZ_LAUNCH,B.state == B_LAUNCH ? (u-.18f)*4 : 1);
     float sq = B.squash;
     if (B.state == B_LAUNCH && u < 0.35f) sq += 0.6f * sinf(u / 0.35f * 3.14159f);   /* crouch: anticipation before the launch */
     float turn = clampf(fabsf(B.vdir), 0.25f, 1);
@@ -639,7 +646,7 @@ static void grindz_draw_front(Game *g) {
     }
     /* throw target marker */
     if (B.state == B_THROW) {
-        float u = clampf(B.st / B.dur, 0, 1), blink = 0.5f + 0.4f * (sinf(B.t * 16) > 0);
+        float u = clampf(B.st / B.dur, 0, 1), blink = 0.45f + 0.4f * u + 0.3f * (sinf(B.t * (10 + 22 * u)) > 0);
         ring(B.tx, B.ty, 50, col_alpha(0xFF3030FF, blink), 4);
         ring(B.tx, B.ty, 50 * (1 - u) + 10, 0xFFE040E0, 2);
         thick_line(B.tx - 60, B.ty, B.tx - 30, B.ty, 3, col_alpha(0xFF3030FF, blink));
@@ -647,7 +654,7 @@ static void grindz_draw_front(Game *g) {
     }
     if (B.state == B_LAUNCH || B.state == B_HANG) {
         float f = clampf(B.slam_dmg / (float)B.slam_need, 0, 1);
-        text_c(B.tx, B.ty - 70, 0.7f, 0xFFE040FF, "BAIL HIM!");
+        text_c(B.tx, B.ty - 70, 0.7f, 0xFFE040FF, "HIT HEAD OR WHEELS!");
         bar(B.tx - 60, B.ty - 44, 120, 10, f, 0x60FF60FF, 0x400000FF);
     }
 }
@@ -710,6 +717,7 @@ static int grindz_shoot(Game *g, int player, float x, float y, float r, int powe
                 B.wheel_regrow[w] = 7.0f;
                 game_damage_boss(g, player, 10, wx[w], wy[w]);
                 game_popup(g, wx[w], wy[w] - 30, 0xFFB040FF, "WOBBLE!");
+                sound_play(SFX_BLOCK);
                 game_particles(g, wx[w], wy[w], 10, 0xF0E6B0FF, 220, 5, 300);
                 game_particles_k(g, wx[w], wy[w], 8, 0xFFD040FF, 360, 3, 300, PK_STREAK);
                 game_spark(g, wx[w], wy[w], 46);
@@ -765,7 +773,7 @@ const BossDef BOSS_GRINDZ = {
     .name = "OLD MAN GRINDZ",
     .tagline = "Dead Wheels at the skatepark",
     .implemented = 1,
-    .base_hp = 560,
+    .base_hp = 420,
     .hp_per_extra_player = 250,
     .init = grindz_init,
     .update = grindz_update,

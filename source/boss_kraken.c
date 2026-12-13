@@ -11,6 +11,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "game.h"
+#include "sound.h"
 
 #define NUM_TENT 4
 #define WATER_Y 345.0f
@@ -48,7 +49,7 @@ static struct {
     float roar;
     float attack_timer, ink_timer, mouth;
     float lightning;
-    float squash, lean;    /* body squash-and-stretch / anticipation lean (animation only) */
+    float gape, squash, lean;    /* body squash-and-stretch / anticipation lean (animation only) */
     Eye eye[2];
     Tentacle ten[NUM_TENT];
 } K;
@@ -84,7 +85,7 @@ static void kraken_init(Game *g) {
     (void)g;
     art_load_boss(ART_BOSS_KRAKEN);
     K.t = 0; K.rise = 0; K.sink = 0; K.phase = 1; K.roar = 0;
-    K.attack_timer = 2.5f; K.ink_timer = 4.0f; K.mouth = 0; K.lightning = 0;
+    K.gape = 0; K.attack_timer = 2.5f; K.ink_timer = 4.0f; K.mouth = 0; K.lightning = 0;
     K.x = 320; K.y = 215; K.squash = 0; K.lean = 0;
     for (int e = 0; e < 2; e++) {
         K.eye[e] = (Eye){e ? 50 : -50, 28, 14, 14, 0, 0};
@@ -117,12 +118,14 @@ static void start_attack(Game *g, int i, int kind) {
         gx = t->side < 0 ? 680 : -40; /* sweep toward the other side */
     }
     tent_goal(t, T_WINDUP, WINDUP_SECS[K.phase], t->bx - t->side * 10, 55);
+    game_warn(g);
     t->gx = gx; /* stash strike target in gx; goal pos computed in update */
     t->gy = 55;
     t->fx = t->tx; t->fy = t->ty;
 }
 
 static void tentacle_blocked(Game *g, int i, int player) {
+    sound_play(SFX_BLOCK);
     Tentacle *t = &K.ten[i];
     int attacking = (t->state == T_WINDUP || t->state == T_STRIKE);
     game_damage_boss(g, player, attacking ? 15 : 10, t->tx, t->ty);
@@ -208,6 +211,7 @@ static void update_tentacle_logic(Game *g, int i, float dt) {
         }
         if (u >= 1) {
             int dmg = t->kind == ATK_SLAM ? DMG_SLAM : DMG_SWEEP;
+            sound_play(SFX_SLAM);
             game_damage_team(g, dmg, clampf(t->tx, 60, 580), t->ty);
             game_particles(g, clampf(t->tx, 20, 620), t->ty + 10, 16, 0xBFE8FFFF, 320, 6, 500);
             game_spray(g, clampf(t->tx, 20, 620), t->ty + 10, 22, WHITE, 520, 60, PK_DROP);
@@ -239,6 +243,8 @@ static void update_tentacle_logic(Game *g, int i, float dt) {
 
 static void kraken_update(Game *g, float dt) {
     K.t += dt;
+    int open = K.mouth > 0.08f || K.roar > 0 || (K.ink_timer < 0.22f && K.ink_timer > 0) || g->boss_dead;
+    K.gape = clampf(K.gape + (open ? 5 : -5)*dt,0,1);
     if (K.rise < 1) K.rise = clampf(K.rise + dt / 2.5f, 0, 1);
     if (K.mouth > 0) K.mouth -= dt;
     if (K.lightning > 0) K.lightning -= dt;
@@ -274,6 +280,7 @@ static void kraken_update(Game *g, float dt) {
         game_hitstop(g, 0.1f);
         game_rumble(g, -1, 0.35f);
         game_banner(g, phase == 2 ? "THE KRAKEN IS ENRAGED!" : "LAST STAND!", 2.2f);
+        sound_play(SFX_ROAR);
         K.lightning = 0.4f;
         for (int e = 0; e < 2; e++) K.eye[e].hp_max = 14 + phase * 3;
     }
@@ -320,8 +327,8 @@ static u32 kraken_tint(Game *g) {
 static void kraken_draw_back(Game *g) {
     (void)g;
     u32 tint = K.phase >= 3 ? 0xFFB0A0FF : (K.phase >= 2 ? 0xF0C8D8FF : WHITE);
-    art_bg(ART_BG_KRAKEN, 0, tint);
-    if (K.lightning > 0) rect(0, 0, SCREEN_W, SCREEN_H, col_alpha(0xFFFFFFFF, K.lightning * 1.6f));
+    art_bg(ART_BG_KRAKEN, K.t, tint);
+    if (K.lightning > 0) rect(-view_margin, 0, SCREEN_W+2*view_margin, SCREEN_H, col_alpha(0xFFFFFFFF, K.lightning * 1.6f));
 }
 
 static void draw_eye(Game *g, int e) {
@@ -342,6 +349,7 @@ static void draw_eye(Game *g, int e) {
     float dx = px - ex, dy = py - ey_, d = sqrtf(dx * dx + dy * dy) + 0.01f;
     float pr = K.phase >= 3 ? 12 : 15;
     spr(SPR_EYE_IRIS, ex + dx / d * 9, ey_ + dy / d * 9, pr, 1, 0, K.phase >= 3 ? 0xFF8060FF : WHITE);
+    glow(ex+dx/d*9,ey_+dy/d*9,pr*1.6f,col_alpha(0xFFA43AFF,.26f+.18f*pulse));
     if (K.phase >= 2) { /* angry brow */
         float s = e ? -1 : 1;
         thick_line(ex - 30 * s, ey_ - 36, ex + 22 * s, ey_ - 22, 9, 0x3A1050FF);
@@ -365,8 +373,8 @@ static void kraken_draw_boss(Game *g) {
     float x = K.x, y = K.y;
     float sx, sy;
     body_scale(&sx, &sy);
-    int open = K.mouth > 0.08f || K.roar > 0 || (K.ink_timer < 0.22f && K.ink_timer > 0) || g->boss_dead;
-    int id = open ? SPR_KRAKEN_OPEN : SPR_KRAKEN_BODY;
+    int id = art_frame(SPR_KRAKEN_BODY,K.gape);
+    art_shadow(id,x,428,K.rise*80,sx,1);
     float ang = K.lean + (g->boss_dead ? 0.12f * K.sink : 0);
     spr_xy(id, x, y, sx, sy, ang, kraken_tint(g));
     if (g->boss_hit_flash > 0) spr_sil_xy(id, x, y, sx, sy, ang, 0xFFFFFF70);
@@ -386,19 +394,20 @@ static void tentacle_point(Tentacle *t, int i, float u, float *x, float *y) {
 static int tip_visible(Tentacle *t) { return t->state != T_GONE && t->ty < SCREEN_H + 20 && t->ty < t->by + 50; }
 
 static void draw_warning(Game *g, Tentacle *t) {
-    float u = t->dur > 0 ? t->t / t->dur : 1;
-    float blink = 0.35f + 0.35f * (sinf(K.t * (10 + u * 20)) > 0);
+    (void)g;
+    float u = t->dur > 0 ? clampf(t->t / t->dur, 0, 1) : 0;
+    float blink = 0.35f + 0.45f * u + 0.25f * sinf(t->t * (10 + 18 * u));
     u32 c = col_alpha(0xFF2020FF, blink);
     if (t->kind == ATK_SLAM) {
         float cx = t->gx;
         rect(cx - 55, 300, 110, 180, col_alpha(0xFF2020FF, blink * 0.5f));
         rect_outline(cx - 55, 300, 110, 180, c, 3);
-        text_c(cx, 360, 1.6f, col_alpha(0xFFFF40FF, 0.5f + blink), "!");
+        text_c(clampf(cx, 70, 570), 360, 0.65f, WHITE, "SHOOT TIP");
     } else {
-        rect(0, 375, SCREEN_W, 75, col_alpha(0xFF2020FF, blink * 0.45f));
+        rect(-view_margin, 375, SCREEN_W+2*view_margin, 75, col_alpha(0xFF2020FF, blink * 0.45f));
         float dir = t->side < 0 ? 1 : -1;
         for (int k = 0; k < 5; k++) {
-            float ax = fmodf(k * 140 + K.t * 200 * (dir > 0 ? 1 : -1) + 1400, 700) - 30;
+            float ax = fmodf(k * 140 + t->t * 200 * (dir > 0 ? 1 : -1) + 1400, 700) - 30;
             thick_line(ax, 395, ax + dir * 26, 412, 6, c);
             thick_line(ax, 429, ax + dir * 26, 412, 6, c);
         }
@@ -449,15 +458,15 @@ static void kraken_draw_front(Game *g) {
     guVector v[36];
     u32 c[36];
     v[0] = (guVector){320, 480, 0}; c[0] = 0x0A2A50C0;
-    v[1] = (guVector){0, 480, 0}; c[1] = 0x0A2A50C0;
+    v[1] = (guVector){-view_margin, 480, 0}; c[1] = 0x0A2A50C0;
     for (int k = 0; k <= 32; k++) {
-        float x = k * 20.0f;
+        float x = -view_margin + k*(SCREEN_W+2*view_margin)/32;
         v[2 + k] = (guVector){x, WATER_Y + sinf(K.t * 2 + k * 0.7f) * 5 + sinf(K.t * 1.3f + k * 0.3f) * 4, 0};
         c[2 + k] = 0x2A60B0A0;
     }
-    v[35] = (guVector){640, 480, 0}; c[35] = 0x0A2A50C0;
+    v[35] = (guVector){SCREEN_W+view_margin, 480, 0}; c[35] = 0x0A2A50C0;
     GRRLIB_NGoneFilled(v, c, 36);
-    for (int k = 0; k <= 32; k++) disc(k * 20.0f, v[2 + k].y, 5, 0xE8F6FF90);
+    for (int k = 0; k <= 32; k++) disc(v[2+k].x, v[2 + k].y, 5, 0xE8F6FF90);
     if (!g->boss_dead)
         for (int i = 0; i < NUM_TENT; i++)
             if (K.ten[i].state == T_WINDUP) draw_warning(g, &K.ten[i]);
@@ -549,7 +558,7 @@ const BossDef BOSS_KRAKEN = {
     .name = "KRAKEN ATTACK",
     .tagline = "Giant sea monster from the deep",
     .implemented = 1,
-    .base_hp = 360,
+    .base_hp = 255,
     .hp_per_extra_player = 160,
     .init = kraken_init,
     .update = kraken_update,

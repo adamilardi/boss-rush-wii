@@ -6,6 +6,28 @@
 #include "font_png.h"
 
 static GRRLIB_texImg *font_tex;
+float view_margin;
+
+void glow(float x, float y, float radius, u32 color) {
+#ifdef GEKKO
+    /* A local bloom halo in one additive fan. Preserve alpha blending for
+     * the HUD, dark ink and translucent water drawn after this pass. */
+    static const float circle[13][2] = {{1,0},{.866f,.5f},{.5f,.866f},{0,1},
+        {-.5f,.866f},{-.866f,.5f},{-1,0},{-.866f,-.5f},{-.5f,-.866f},
+        {0,-1},{.5f,-.866f},{.866f,-.5f},{1,0}};
+    GX_SetBlendMode(GX_BM_BLEND,GX_BL_SRCALPHA,GX_BL_ONE,GX_LO_CLEAR);
+    GX_Begin(GX_TRIANGLEFAN,GX_VTXFMT0,14);
+    GX_Position3f32(x,y,0); GX_Color1u32(color);
+    for (int i=0;i<13;i++) {
+        GX_Position3f32(x+radius*circle[i][0], y+radius*circle[i][1],0);
+        GX_Color1u32(color & 0xFFFFFF00);
+    }
+    GX_End();
+    GX_SetBlendMode(GX_BM_BLEND,GX_BL_SRCALPHA,GX_BL_INVSRCALPHA,GX_LO_CLEAR);
+#else
+    (void)x; (void)y; (void)radius; (void)color;
+#endif
+}
 
 void gfx_init(void) {
     font_tex = GRRLIB_LoadTexture(font_png);

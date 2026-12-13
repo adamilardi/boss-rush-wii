@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<app version="1.0">
+  <name>Wii Agent</name>
+  <coder>boss-rush-wii</coder>
+  <version>1.0</version>
+  <short_description>Network command agent (TCP 9777)</short_description>
+  <long_description>SSH-style file commands over Wi-Fi: LIST CAT STAT HASH FREE WRITE MKDIR DEL REN PING INFO QUIT. Paths under sd:/ usb1:/ usb2:/. See agent/main.c in the boss-rush-wii repo.</long_description>
+</app>

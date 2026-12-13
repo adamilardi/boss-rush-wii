@@ -364,10 +364,17 @@ def main():
     # backgrounds: 640x480 JPEG, with a vertical shift so painted features line up with gameplay
     gm = globe_map(); gm.save(os.path.join(PREV, 'globe_map.png'))
     print('globe_map.png 512x256')
-    BG = {'bg_kraken': 0, 'bg_megajaw': 23, 'bg_grindz': -22}
+    BG = {'bg_kraken': 0, 'bg_megajaw': 23, 'bg_grindz': -22,
+          'bg_park_meadow': 0, 'bg_park_theatre': 0, 'bg_park_soccer': 0, 'bg_park_willow': 0}
     BG_SRC = {'bg_megajaw': 'bg_megajaw_noglobe'}  # v0.5: the globe is drawn (and spun) in code
     for name, dy in BG.items():
-        im = Image.open(os.path.join(SRC, BG_SRC.get(name, name) + '.jpg')).convert('RGB').resize((640, 480), Image.LANCZOS)
+        im = Image.open(os.path.join(SRC, BG_SRC.get(name, name) + '.jpg')).convert('RGB')
+        if name.startswith('bg_park'):  # 16:9 Corona Park renders: crop to 4:3 instead of stretching
+            anchor = {'bg_park_meadow': .62, 'bg_park_willow': .58}.get(name, .5)
+            cw = min(im.width, im.height * 4 // 3)
+            x0 = int((im.width - cw) * anchor)
+            im = im.crop((x0, 0, x0 + cw, im.height))
+        im = im.resize((640, 480), Image.LANCZOS)
         out = Image.new('RGB', (640, 480))
         out.paste(im, (0, dy))
         if dy > 0:   # stretch the top rows into the gap

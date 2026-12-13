@@ -11,6 +11,10 @@
 #define MAX_SPLATS 8
 #define MAX_SPARKS 20
 #define TEAM_HP_MAX 100
+#define MEGA_MAX 2          /* mega-laser shots a player can carry */
+#define MEGA_RADIUS 100.0f  /* blast radius of the mega laser (vs 42 charged) */
+#define MEGA_POWER 6        /* shot power, same scale as a charged blast */
+#define MEGA_BONUS_DMG 40   /* flat bonus damage when a mega shot hits a weak point */
 
 typedef struct Game Game;
 typedef struct Proj Proj;
@@ -40,6 +44,10 @@ typedef struct BossDef {
     /* Optional: a point worth shooting (used by demo/attract autoplay).
      * Return 0 if nothing is targetable right now. */
     int (*demo_target)(Game *g, int which, float *x, float *y);
+    /* Optional: 0 while this player cannot fire right now (rail magazine
+     * reloading). The mega laser asks first so a limited shot is never
+     * spent into a reload. NULL = always ready. */
+    int (*shoot_ready)(Game *g, int player);
     /* Optional: custom look for projectiles with kind > 0 (thrown boards...). */
     void (*draw_proj)(Game *g, const Proj *p);
 } BossDef;
@@ -57,6 +65,11 @@ typedef struct {
     int ir_valid;
     float fire_cd;
     float charge;        /* 0..1 while holding B */
+    int charge_ready;      /* latched when charge first hits 1 (ding + burst) */
+    int mega;              /* mega-laser shots carried (button 1, limited) */
+    float mega_beam_t;     /* >0 while the mega beam effect is showing */
+    float beam_x, beam_y;  /* locked impact point of the last mega shot */
+    float join_t;          /* seconds since joining (title-slot pop) */
     float flash;         /* muzzle flash timer */
     float rumble_t;
     int damage;          /* damage dealt this fight */
@@ -110,7 +123,7 @@ struct Game {
     int num_players;
 
     int select;            /* boss-select index; == BOSS_COUNT means BOSS RUSH */
-    int rush;              /* playing all implemented bosses in order */
+    int rush;              /* 1 when this run chains bosses (BOSS RUSH only) */
     int rush_index;
     const BossDef *boss;
     int boss_hp, boss_hp_max;
@@ -119,11 +132,17 @@ struct Game {
     float fight_time;
 
     int team_hp;
+    int team_hp_start;     /* team HP when the current boss started (pause restart) */
+    int calm_mode;         /* reduced flash/shake/hit-stop (pause toggle, button 2) */
+    float rush_time;       /* accumulated fight time across a BOSS RUSH run */
     float team_flash, shake;
     int paused;
     float hitstop;         /* > 0: the fight is frozen for a few frames (impact) */
     float hitstop_cd;      /* min gap between freezes */
+    float warn_cd, hit_cd; /* sound-effect throttles (danger alarm, hit tick) */
+    int heal_amount;
     float heal_flash;      /* BOSS RUSH heal-up between bosses */
+    int mega_phase_mask;   /* bits: 1 = +mega at 60% HP paid, 2 = +mega at 25% paid */
 
     Proj proj[MAX_PROJ];
     Particle parts[MAX_PARTS];
@@ -147,6 +166,7 @@ Proj *game_spawn_proj(Game *g, float sx, float sy, float tx, float ty, float dz,
 void game_particles(Game *g, float x, float y, int n, u32 color, float speed, float size, float grav);
 void game_popup(Game *g, float x, float y, u32 color, const char *msg);
 void game_banner(Game *g, const char *msg, float secs);
+void game_warn(Game *g); /* danger-telegraph alarm, throttled to 0.5 s */
 void game_shake(Game *g, float amount);
 void game_spark(Game *g, float x, float y, float size);  /* hit-spark sprite */
 void game_fx(Game *g, int sprite, float x, float y, float size, float life);  /* one-shot effect sprite */

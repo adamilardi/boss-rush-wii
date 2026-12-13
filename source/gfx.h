@@ -9,6 +9,8 @@
 #define BLACK 0x000000FF
 
 void gfx_init(void);
+extern float view_margin; /* extra game units visible on each side in 16:9 */
+void glow(float x, float y, float radius, u32 color);
 u32 col_alpha(u32 c, float a);           /* multiply alpha */
 u32 col_lerp(u32 a, u32 b, float t);
 
