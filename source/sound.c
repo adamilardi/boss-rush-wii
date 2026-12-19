@@ -1,5 +1,6 @@
 #include <asndlib.h>
 #include <gccore.h>
+#include <ogc/dsp.h>
 #include <math.h>
 #include <stdlib.h>
 #include "sound.h"
@@ -225,5 +226,11 @@ void sound_play(Sound s) {
 }
 
 void sound_end(void) {
-    ASND_End();
+    /* The app is exiting. Stop DMA and reset the DSP instead of waiting
+     * indefinitely for the ASND mixer to acknowledge its shutdown mail. */
+    ASND_Pause(1);
+    AUDIO_StopDMA();
+    AUDIO_RegisterDMACallback(NULL);
+    DSP_Halt();
+    DSP_Reset();
 }

@@ -194,9 +194,9 @@ void game_resolve_shot(Game *g, int player, float x, float y, float r, int power
     }
     if (g->boss && g->state == ST_FIGHT && !g->boss_dead && (!hit || r >= 20)) {
         int h = g->boss->shoot(g, player, x, y, r, power);
-        if (h == HIT_WEAK) {
+        if (h == HIT_WEAK || h == HIT_SIDE_TARGET) {
             hit = 1;
-            if (r >= MEGA_RADIUS) { /* mega laser: flat bonus on top of the weak-point hit */
+            if (h == HIT_WEAK && r >= MEGA_RADIUS) { /* mega laser: flat boss bonus */
                 game_damage_boss(g, player, MEGA_BONUS_DMG, x, y);
                 game_popup(g, x, y - 34, 0x7FE8FFFF, "MEGA!");
                 game_shake(g, 8);
@@ -262,6 +262,7 @@ void game_update_systems(Game *g, float dt) {
 }
 
 void game_clear_systems(Game *g) {
+    g->stage_failed = 0;
     memset(g->proj, 0, sizeof g->proj);
     memset(g->parts, 0, sizeof g->parts);
     memset(g->pops, 0, sizeof g->pops);

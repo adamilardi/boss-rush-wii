@@ -107,7 +107,7 @@ int main(int argc, char **argv) {
                             }
                         }
                     }
-                } else if (G.team_hp <= 0) result = -1;
+                } else if (G.team_hp <= 0 || G.stage_failed) result = -1;
             }
             game_update_systems(&G, dt);
         }

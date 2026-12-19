@@ -197,7 +197,8 @@ static void attract_bots(Game *g, float dt) {
 static const char *save_path = "sd:/bossrush/save.txt";
 static int have_sd;
 #define MAX_SAVE_BOSSES 8
-static int best_time[MAX_SAVE_BOSSES], best_score[MAX_SAVE_BOSSES], best_rush;
+static int best_time[MAX_SAVE_BOSSES], best_score[MAX_SAVE_BOSSES];
+static int rush_time_by_count[MAX_SAVE_BOSSES + 1];
 
 static void save_load(void) {
     FILE *f = fopen(save_path, "r");
@@ -208,7 +209,9 @@ static void save_load(void) {
         if (!strcmp(tag, "boss") && fscanf(f, "%d %d %d", &a, &b, &c) == 3) {
             if (a >= 0 && a < MAX_SAVE_BOSSES) { best_time[a] = b; best_score[a] = c; }
         } else if (!strcmp(tag, "rush") && fscanf(f, "%d", &a) == 1) {
-            best_rush = a;
+            rush_time_by_count[5] = a; /* The original five-boss course. */
+        } else if (!strcmp(tag, "rush_stages") && fscanf(f, "%d %d", &a, &b) == 2) {
+            if (a > 0 && a <= MAX_SAVE_BOSSES) rush_time_by_count[a] = b;
         } else break;
     }
     fclose(f);
@@ -220,7 +223,9 @@ static void save_store(void) {
     if (!f) return;
     for (int i = 0; i < MAX_SAVE_BOSSES; i++)
         if (best_time[i] || best_score[i]) fprintf(f, "boss %d %d %d\n", i, best_time[i], best_score[i]);
-    if (best_rush) fprintf(f, "rush %d\n", best_rush);
+    if (rush_time_by_count[5]) fprintf(f, "rush %d\n", rush_time_by_count[5]);
+    for (int i = 1; i <= MAX_SAVE_BOSSES; i++)
+        if (i != 5 && rush_time_by_count[i]) fprintf(f, "rush_stages %d %d\n", i, rush_time_by_count[i]);
     fclose(f);
 }
 #endif
@@ -235,8 +240,10 @@ static void save_record_boss(int idx, int tsec, int score) {
 }
 
 static void save_record_rush(int tsec) {
-    if (!best_rush || tsec < best_rush) {
-        best_rush = tsec;
+    if (BOSS_COUNT > MAX_SAVE_BOSSES) return;
+    int *best = &rush_time_by_count[BOSS_COUNT];
+    if (!*best || tsec < *best) {
+        *best = tsec;
         if (have_sd) save_store();
     }
 }
@@ -377,7 +384,6 @@ static void handle_players(Game *g, Pad pads[MAX_PLAYERS], float dt) {
     for (int i = 0; i < MAX_PLAYERS; i++) {
         Pad *pad = &pads[i];
         Player *p = &g->pl[i];
-        if (pad->down & WPAD_BUTTON_HOME) want_exit = 1;
         p->connected = pad->connected;
         if (p->fire_cd > 0) p->fire_cd -= dt;
         if (p->flash > 0) p->flash -= dt;
@@ -466,7 +472,6 @@ static void update_frozen(Game *g, Pad pads[MAX_PLAYERS], float dt) {
     for (int i = 0; i < MAX_PLAYERS; i++) {
         Pad *pad = &pads[i];
         Player *p = &g->pl[i];
-        if (pad->down & WPAD_BUTTON_HOME) want_exit = 1;
         if (!pad->connected || !p->joined) continue;
         if (pad->down & WPAD_BUTTON_A) buffered_a[i] = 1;
         if (pad->ir_valid) { p->x = clampf(pad->ir_x, -view_margin, SCREEN_W+view_margin); p->y = clampf(pad->ir_y, 0, SCREEN_H); p->ir_valid = 1; }
@@ -505,7 +510,8 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
         }
 #endif
         if (select_anim > 0) select_anim -= dt;
-        art_load_bg(title_bg_for(g->select)); /* backdrop previews the chosen boss */
+        if (g->select == BOSS_COUNT || BOSS_TABLE[g->select] != &BOSS_BAKERY)
+            art_load_bg(title_bg_for(g->select)); /* backdrop previews the chosen boss */
         if (anydown & WPAD_BUTTON_2) set_aspect(view_margin == 0);
         if (anydown & WPAD_BUTTON_LEFT) {
             g->select = (g->select + BOSS_COUNT) % (BOSS_COUNT + 1);
@@ -573,7 +579,7 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
             g->state = ST_DEFEAT; g->state_t = 0;
             for (int i = 0; i < MAX_PROJ; i++) g->proj[i].active = 0;
             game_banner(g, "BOSS DEFEATED!", 3.0f);
-        } else if (g->team_hp <= 0) {
+        } else if (g->team_hp <= 0 || g->stage_failed) {
             g->state = ST_GAMEOVER; g->state_t = 0;
         }
         break;
@@ -701,6 +707,11 @@ static void draw_banner(Game *g) {
 }
 
 static void draw_title_bg(Game *g) {
+    if (g->select < BOSS_COUNT && BOSS_TABLE[g->select] == &BOSS_BAKERY) {
+        bakery_draw_room();
+        rect(-view_margin, 0, SCREEN_W + 2 * view_margin, SCREEN_H, 0x18102460);
+        return;
+    }
     art_bg(title_bg_for(g->select), g->time, 0xD8D8E8FF);
 }
 
@@ -733,6 +744,7 @@ static void draw_title(Game *g) {
     /* boss select */
     const char *name, *tag;
     int ok;
+    int best_rush = BOSS_COUNT <= MAX_SAVE_BOSSES ? rush_time_by_count[BOSS_COUNT] : 0;
     if (g->select == BOSS_COUNT) {
         name = "BOSS RUSH"; tag = "Fight every boss in a row"; ok = first_implemented_from(0) >= 0;
     } else {
@@ -752,6 +764,9 @@ static void draw_title(Game *g) {
     if (!ok) text_c(320, 250, 0.6f, 0xFF9040FF, "COMING SOON");
     else if (g->select == BOSS_COUNT && best_rush)
         text_c(320, 248, 0.6f, 0xFFE040FF, "BEST RUSH %d:%02d", best_rush / 60, best_rush % 60);
+    else if (g->select < BOSS_COUNT && g->select < MAX_SAVE_BOSSES &&
+             BOSS_TABLE[g->select] == &BOSS_BAKERY && best_score[g->select])
+        text_c(320, 248, 0.6f, 0xFFE040FF, "BEST RANK %c", rank_letter(best_score[g->select]));
     else if (g->select < BOSS_COUNT && g->select < MAX_SAVE_BOSSES && best_time[g->select])
         text_c(320, 248, 0.6f, 0xFFE040FF, "BEST %d:%02d   RANK %c", best_time[g->select] / 60, best_time[g->select] % 60, rank_letter(best_score[g->select]));
     else text_c(320, 250, 0.55f, 0xA0A0A0FF, "D-PAD CHOOSES STARTING STAGE");
@@ -903,7 +918,6 @@ static void draw(Game *g) {
 }
 
 int main(int argc, char **argv) {
-    (void)argc; (void)argv;
     GRRLIB_Init();
     configure_video();
     set_aspect(CONF_GetAspectRatio() == CONF_ASPECT_16_9);
@@ -922,12 +936,19 @@ int main(int argc, char **argv) {
 
     memset(&G, 0, sizeof G);
     G.team_hp = TEAM_HP_MAX;
+    if (argc > 1 && strcmp(argv[1], "pizza-panic") == 0) {
+        for (int i = 0; i < BOSS_COUNT; i++)
+            if (BOSS_TABLE[i] == &BOSS_BAKERY) { G.select = i; break; }
+    }
     go_title(&G);
 
     float dt = (VIDEO_GetCurrentTvMode() == VI_PAL) ? 1.0f / 50.0f : 1.0f / 60.0f;
     Pad pads[MAX_PLAYERS];
     while (!want_exit && !want_poweroff) {
         read_pads(pads);
+        for (int i = 0; i < MAX_PLAYERS; i++)
+            if (pads[i].down & WPAD_BUTTON_HOME) want_exit = 1;
+        if (want_exit || want_poweroff) break;
         update(&G, pads, dt);
         update_rumble(&G, dt);
         music_update(G.state == ST_TITLE ? 0 : G.rush_index + 1, G.paused);

@@ -52,10 +52,13 @@ typedef struct BossDef {
     void (*draw_proj)(Game *g, const Proj *p);
 } BossDef;
 
-enum { HIT_NONE = 0, HIT_WEAK = 1, HIT_ARMOR = 2 };
+/* Side targets take the shot's power without the mega laser's boss bonus. */
+enum { HIT_NONE = 0, HIT_WEAK = 1, HIT_ARMOR = 2, HIT_SIDE_TARGET = 3 };
 
 extern const BossDef *const BOSS_TABLE[];
 extern const int BOSS_COUNT;
+extern const BossDef BOSS_BAKERY;
+void bakery_draw_room(void);
 
 typedef struct {
     int joined;
@@ -128,6 +131,7 @@ struct Game {
     const BossDef *boss;
     int boss_hp, boss_hp_max;
     int boss_dead;
+    int stage_failed;      /* encounter ended before meeting its objective */
     float boss_hit_flash;
     float fight_time;
 

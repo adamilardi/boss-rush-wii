@@ -15,5 +15,6 @@ const BossDef *const BOSS_TABLE[] = {
     &BOSS_GRINDZ,
     &BOSS_MEGA_ROBOT,
     &BOSS_PARK,
+    &BOSS_BAKERY,
 };
 const int BOSS_COUNT = sizeof(BOSS_TABLE) / sizeof(BOSS_TABLE[0]);

@@ -11,7 +11,8 @@ Up to 4 players point their Wii Remotes at the TV and shoot giant bosses togethe
 | **Old Man Grindz: Dead Wheels** - zombie skate session at the Flushing Meadows skatepark, Queens | playable |
 | **Mega Robot: Street Sweep** - a rail-shooter drive that stops at the pier, the Unisphere and the skatepark to shoot the thugs, ending in a giant robot street fight | playable |
 | **Corona Park Crawl** - walk Flushing Meadows-Corona Park in its real layout: food vendors on Meadow Lake, theatre people at the Queens Theatre, soccer players on the south fields, park workers at Willow Lake, skateboarders at the north skatepark, then Megajaw in the Unisphere fountain | playable |
-| **BOSS RUSH** - every finished boss in order (Kraken, Megajaw, Old Man Grindz, Mega Robot, Corona Park); team heals 30 HP between bosses | playable |
+| **Pizza Panic** - play as bakers, defeat runaway pizzas for food, then face Jumbo Pepperoni | playable |
+| **BOSS RUSH** - every boss in the order above, with 30 team HP restored between bosses | playable |
 
 Pick one on the title screen with D-pad left/right. Each encounter has a boss definition
 (see [Adding a boss](#adding-a-boss)).
@@ -57,7 +58,7 @@ The game follows the Wii aspect setting at startup. Press **2** on the title scr
 | A | Join on the title screen, or drop into a fight in progress. In a fight: shoot, or hold for auto-fire |
 | B (hold, release) | Charge a big blast (about 0.8 s). It hits everything in a wide circle for 6x damage |
 | 1 | Mega laser: a huge BFG-style beam with a wide blast and bonus damage on weak points. Limited shots: you start each boss with 1 (max 2 carried) and earn +1 each time the boss crosses 60% and 25% HP. Cyan pips under your damage number show your shots. It will not fire (or spend a shot) while your rail-level magazine is reloading. Careful around civilians in the rail levels: the wide blast can hit them too |
-| D-pad left/right | Pick a boss on the title screen (Kraken, Megajaw, Old Man Grindz, Mega Robot, Corona Park, or BOSS RUSH = all finished bosses in order) |
+| D-pad left/right | Pick a stage or select BOSS RUSH to play them all in order |
 | D-pad (no pointer) | If the sensor bar can't see your remote, the D-pad nudges the crosshair |
 | 2 | Switch aspect ratio on the title screen |
 | + | Start (title), back to title (game over) |
@@ -66,6 +67,14 @@ The game follows the Wii aspect setting at startup. Press **2** on the title scr
 
 You need the sensor bar for pointing. Every player who wants in presses A on the title screen,
 then anyone presses +.
+
+## How Pizza Panic works
+
+Select **PIZZA PANIC** after Corona Park. Survive **60 seconds** as a baker and defeat **Jumbo Pepperoni** before the timer runs out. The tornado starts at 18 seconds, grows across most of the bakery, and keeps spinning into the finale. Each pizza you defeat gives the team a slice and restores up to **5 HP**.
+
+Watch for the red rings and shoot flying pepperoni before it hits the team. Aim for Jumbo's glowing center when it arrives at 40 seconds. With three or four players, pizzas take more hits, pepperoni flies faster, and volleys come from both sides of the tornado.
+
+To open the game with this stage selected on a Wii connected through Wiiload, use `wiiload boot.dol pizza-panic`.
 
 ## How the Kraken fight works
 
@@ -230,7 +239,7 @@ Build flavors (via `EXTRA_CFLAGS`):
 
 * default: the real game (`boot.dol`).
 * `make EXTRA_CFLAGS=-DAUTOPLAY`: demo build. Two bot players join and fight by themselves. Used for emulator testing.
-  `-DAUTOPLAY_BOSS=<index>` picks the boss (0 Kraken, 1 Megajaw, 2 Old Man Grindz, 3 Mega Robot, 4 Corona Park, 5 = BOSS RUSH). `tools/build.sh`
+  `-DAUTOPLAY_BOSS=<index>` picks the boss (0 Kraken, 1 Megajaw, 2 Old Man Grindz, 3 Mega Robot, 4 Corona Park, 5 Pizza Panic, 6 BOSS RUSH). `tools/build.sh`
   makes all six (`dist/boss-rush-demo.dol`, `-megajaw.dol`, `-grindz.dol`, `-robot.dol`, `-park.dol`, `-rush.dol`).
 * `make EXTRA_CFLAGS=-DINPUT_DEBUG`: shows raw Wii Remote button bits on the title screen.
 
@@ -276,6 +285,7 @@ source/
   boss_grindz.c  Old Man Grindz: Dead Wheels (owns the zombie riders, skatepark obstacles and thrown-item art)
   boss_rail.c    Mega Robot: Street Sweep (the walking rail-shooter: gates between the Kraken/Megajaw/Grindz backdrops, thugs at each stop, code-drawn street + robot finale)
   boss_park.c    Corona Park Crawl (same walk engine, six stops in the real park layout: Meadow Lake vendors, Queens Theatre, south soccer fields, Willow Lake works, north skatepark, then the Megajaw fountain finale)
+  boss_bakery.c  Pizza Panic (runaway pizzas, tornado waves, healing slices and Jumbo Pepperoni)
 data/font.png    generated tile font (tools/make_assets.py)
 data/atlas_*.png sprite atlases, data/bg_*.jpg painted 640x480 backgrounds (tools/process_art.py)
 art/src          raw Grok Imagine renders on flat chroma backgrounds (the source of every sprite)
