@@ -510,7 +510,7 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
         }
 #endif
         if (select_anim > 0) select_anim -= dt;
-        if (g->select == BOSS_COUNT || BOSS_TABLE[g->select] != &BOSS_BAKERY)
+        if (g->select == BOSS_COUNT || (BOSS_TABLE[g->select] != &BOSS_BAKERY && BOSS_TABLE[g->select] != &BOSS_DELI))
             art_load_bg(title_bg_for(g->select)); /* backdrop previews the chosen boss */
         if (anydown & WPAD_BUTTON_2) set_aspect(view_margin == 0);
         if (anydown & WPAD_BUTTON_LEFT) {
@@ -710,6 +710,11 @@ static void draw_title_bg(Game *g) {
     if (g->select < BOSS_COUNT && BOSS_TABLE[g->select] == &BOSS_BAKERY) {
         bakery_draw_room();
         rect(-view_margin, 0, SCREEN_W + 2 * view_margin, SCREEN_H, 0x18102460);
+        return;
+    }
+    if (g->select < BOSS_COUNT && BOSS_TABLE[g->select] == &BOSS_DELI) {
+        deli_draw_preview();
+        rect(-view_margin, 0, SCREEN_W + 2 * view_margin, SCREEN_H, 0x10182458);
         return;
     }
     art_bg(title_bg_for(g->select), g->time, 0xD8D8E8FF);
@@ -939,6 +944,9 @@ int main(int argc, char **argv) {
     if (argc > 1 && strcmp(argv[1], "pizza-panic") == 0) {
         for (int i = 0; i < BOSS_COUNT; i++)
             if (BOSS_TABLE[i] == &BOSS_BAKERY) { G.select = i; break; }
+    } else if (argc > 1 && (strcmp(argv[1], "bagel-invasion") == 0 || strcmp(argv[1], "forest-hills") == 0)) {
+        for (int i = 0; i < BOSS_COUNT; i++)
+            if (BOSS_TABLE[i] == &BOSS_DELI) { G.select = i; break; }
     }
     go_title(&G);
 

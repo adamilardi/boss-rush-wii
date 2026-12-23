@@ -12,6 +12,7 @@ Up to 4 players point their Wii Remotes at the TV and shoot giant bosses togethe
 | **Mega Robot: Street Sweep** - a rail-shooter drive that stops at the pier, the Unisphere and the skatepark to shoot the thugs, ending in a giant robot street fight | playable |
 | **Corona Park Crawl** - walk Flushing Meadows-Corona Park in its real layout: food vendors on Meadow Lake, theatre people at the Queens Theatre, soccer players on the south fields, park workers at Willow Lake, skateboarders at the north skatepark, then Megajaw in the Unisphere fountain | playable |
 | **Pizza Panic** - play as bakers, defeat runaway pizzas for food, then face Jumbo Pepperoni | playable |
+| **Bagel Invasion** - Forest Hills, Queens NYC deli rescue: fight aliens on Austin Street while sparing civilians, rescue the deli owners, order any bagel, battle the giant poisoned bagel (attacks depend on your order!), and defeat the Independence Day alien mothership | playable |
 | **BOSS RUSH** - every boss in the order above, with 30 team HP restored between bosses | playable |
 
 Pick one on the title screen with D-pad left/right. Each encounter has a boss definition
@@ -75,6 +76,20 @@ Select **PIZZA PANIC** after Corona Park. Survive **60 seconds** as a baker and 
 Watch for the red rings and shoot flying pepperoni before it hits the team. Aim for Jumbo's glowing center when it arrives at 40 seconds. With three or four players, pizzas take more hits, pepperoni flies faster, and volleys come from both sides of the tornado.
 
 To open the game with this stage selected on a Wii connected through Wiiload, use `wiiload boot.dol pizza-panic`.
+
+## How Bagel Invasion works
+
+Select **BAGEL INVASION** after Pizza Panic (or launch directly with `wiiload boot.dol bagel-invasion`).
+
+* **Opening story cutscene:** Aliens descend on **Forest Hills, Queens (NYC)** because they love the taste of New York bagels, take over **Forest Hills Bagel & Deli**, and kidnap the owners.
+* **Walk to the deli (Austin Street):** Fight alien grunts, lobbers, and armored brutes popping from behind NYC cabs, mailboxes, and deli signs — while sparing normal Forest Hills **civilians** (shooting one costs 5 team HP). Clear the block, walk up to the storefront, and break inside!
+* **Inside the deli & bagel menu:** Clear the alien squad guarding the kidnapped deli owners, then **point and shoot to order any bagel you like**:
+  * **Everything** — shoots rapid-fire **seed barrages** (sesame, poppy, garlic).
+  * **Plain** — flings globs of **cream cheese schmear & golden butter pats**.
+  * **Blueberry** — launches high-arcing **blueberry bombs**.
+  * **Jalapeno** — fires spicy **jalapeno rings & molten cheddar**.
+* **Boss 1 — Giant Poisoned Bagel:** Right after you order, a sneaky alien poisons your bagel and it mutates giant! Blast its glowing green center hole, pop its custom topping attacks, and fill the **STOP IT!** meter during its Bagel Roll lunge. Defeating it purifies the bagel so everyone celebrates and eats (+25 team HP).
+* **Boss 2 — Alien Mothership (Independence Day Sky Battle):** While everyone celebrates, a colossal alien saucer rises over the Forest Hills skyline! Shoot down waves of **mini alien ships**, disable its wing plasma turrets, and focus-fire the open **SUPER LASER** core to fill **STOP THE LASER!** before it blasts Austin Street. Defeating the Mothership brings back the sun so everyone eats bagels again and walks out saying *"TILL WE MEET AGAIN, ALIENS!"*
 
 ## How the Kraken fight works
 
@@ -286,6 +301,7 @@ source/
   boss_rail.c    Mega Robot: Street Sweep (the walking rail-shooter: gates between the Kraken/Megajaw/Grindz backdrops, thugs at each stop, code-drawn street + robot finale)
   boss_park.c    Corona Park Crawl (same walk engine, six stops in the real park layout: Meadow Lake vendors, Queens Theatre, south soccer fields, Willow Lake works, north skatepark, then the Megajaw fountain finale)
   boss_bakery.c  Pizza Panic (runaway pizzas, tornado waves, healing slices and Jumbo Pepperoni)
+  boss_deli.c    Bagel Invasion (Forest Hills NYC deli rescue, interactive bagel order menu, giant poisoned bagel boss, and Independence Day alien mothership finale)
 data/font.png    generated tile font (tools/make_assets.py)
 data/atlas_*.png sprite atlases, data/bg_*.jpg painted 640x480 backgrounds (tools/process_art.py)
 art/src          raw Grok Imagine renders on flat chroma backgrounds (the source of every sprite)

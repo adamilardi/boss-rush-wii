@@ -23,8 +23,11 @@ cp boss-rush.dol dist/boss-rush-demo-robot.dol      # bots drive Street Sweep an
 touch source/main.c
 make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=4"
 cp boss-rush.dol dist/boss-rush-demo-park.dol      # bots walk Corona Park: vendors to the shark
+touch source/main.c
+make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=6"
+cp boss-rush.dol dist/boss-rush-demo-bagel.dol     # bots play Forest Hills Bagel Invasion
 make clean >/dev/null
-make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=6"   # 6 = BOSS_COUNT = BOSS RUSH entry
+make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=7"   # 7 = BOSS_COUNT = BOSS RUSH entry
 cp boss-rush.dol dist/boss-rush-demo-rush.dol
 make clean >/dev/null
 make
