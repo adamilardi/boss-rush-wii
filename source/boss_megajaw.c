@@ -602,9 +602,10 @@ static void megajaw_draw_front(Game *g) {
         ring(J.bite_x, J.bite_y, 88, col_alpha(0xFF2020FF, blink), 5);
         ring(J.bite_x, J.bite_y, 88 * (1 - u) + 14, col_alpha(u > 0.8f ? 0xFF4030FF : 0xFFE040FF, 0.9f), 3);
         float f = clampf(J.bite_dmg / (float)J.bite_need, 0, 1);
-        text_c(clampf(J.bite_x, 145, 495), J.bite_y + 100, 0.7f, 0xFFE040FF,
+        float prompt_y=fminf(J.bite_y+100,380);
+        text_c(clampf(J.bite_x, 145, 495), prompt_y, 0.7f, 0xFFE040FF,
                J.st >= lineup ? "SNAP!" : (J.weak ? "SHOOT WEAK SPOTS!" : "BITE INCOMING!"));
-        bar(J.bite_x - 60, J.bite_y + 126, 120, 10, f, 0x60FF60FF, 0x400000FF);
+        bar(J.bite_x - 60, prompt_y + 26, 120, 10, f, 0x60FF60FF, 0x400000FF);
     }
 }
 

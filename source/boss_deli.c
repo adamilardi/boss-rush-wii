@@ -1760,7 +1760,7 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
 
         if (D.bagel_hp <= 0) {
             /* Giant Bagel purified! Heal team +25 HP and start eating celebration! */
-            int heal = TEAM_HP_MAX - g->team_hp;
+            int heal = game_team_hp_max(g) - g->team_hp;
             if (heal < 0) heal = 0;
             if (heal > 25) heal = 25;
             g->team_hp += heal;

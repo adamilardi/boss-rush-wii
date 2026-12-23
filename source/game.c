@@ -7,11 +7,13 @@
 #include <wiiuse/wpad.h>
 #include "game.h"
 #include "sound.h"
+#include "weapons.h"
 
 float frand(float a, float b) { return a + (b - a) * (rand() / (float)RAND_MAX); }
 float clampf(float v, float a, float b) { return v < a ? a : (v > b ? b : v); }
 float lerpf(float a, float b, float t) { return a + (b - a) * t; }
 float boss_hp_frac(Game *g) { return g->boss_hp_max ? (float)g->boss_hp / g->boss_hp_max : 0; }
+int game_team_hp_max(const Game *g) { return g->team_hp_max > 0 ? g->team_hp_max : TEAM_HP_MAX; }
 
 void game_popup(Game *g, float x, float y, u32 color, const char *msg) {
     for (int i = 0; i < MAX_POPUPS; i++) {
@@ -112,7 +114,13 @@ void game_damage_boss(Game *g, int player, int amount, float x, float y) {
 
 void game_damage_team(Game *g, int amount, float x, float y) {
     if (g->state != ST_FIGHT) return;
-    sound_play(SFX_DAMAGE);
+    if (g->difficulty == DIFF_FAMILY) {
+        amount = (int)(amount * 0.65f + 0.5f);
+        if (amount < 1) amount = 1;
+    } else if (g->difficulty == DIFF_ARCADE) {
+        amount = (int)(amount * 1.35f + 0.5f);
+    }
+    sound_play_at(SFX_DAMAGE, x);
     g->team_hp -= amount;
     if (g->team_hp < 0) g->team_hp = 0;
     g->team_flash = g->calm_mode ? 0.1f : 0.35f;
@@ -165,25 +173,24 @@ static void add_splat(Game *g, float x, float y, float r, u32 color) {
 }
 
 /* Called by main for every shot. Projectiles are checked first so shooting an
- * incoming blob always protects the team. */
-void game_resolve_shot(Game *g, int player, float x, float y, float r, int power) {
+ * incoming blob always protects the team. Returns hit kind (HIT_* or 4=mega). */
+static int resolve_ray(Game *g, int player, float x, float y, float r, int power) {
     Player *pl = &g->pl[player];
-    sound_play(r >= MEGA_RADIUS ? SFX_MEGA : (power > 1 ? SFX_CHARGE : SFX_SHOT));
-    pl->shots++;
-    int hit = 0;
+
+    int hit = HIT_NONE;
     for (int i = 0; i < MAX_PROJ; i++) {
         Proj *p = &g->proj[i];
         if (!p->active) continue;
         float rr = p->cur_r + r + 6;
         if ((p->x - x) * (p->x - x) + (p->y - y) * (p->y - y) < rr * rr) {
             p->hp -= power;
-            hit = 1;
+            hit = HIT_SIDE_TARGET;
             game_particles(g, p->x, p->y, 6, p->color, 120, 4, 0);
             game_spark(g, p->x, p->y, 16);
             if (p->hp <= 0) {
                 p->active = 0;
                 pl->saves++;
-                sound_play(SFX_POP);
+                sound_play_at(SFX_POP, p->x);
                 game_particles(g, p->x, p->y, 12, p->color, 220, 6, 200);
                 game_particles_k(g, p->x, p->y, 8, p->color, 300, 4, 300, PK_STREAK);
                 game_spark(g, p->x, p->y, p->cur_r * 1.6f + 10);
@@ -195,27 +202,93 @@ void game_resolve_shot(Game *g, int player, float x, float y, float r, int power
     if (g->boss && g->state == ST_FIGHT && !g->boss_dead && (!hit || r >= 20)) {
         int h = g->boss->shoot(g, player, x, y, r, power);
         if (h == HIT_WEAK || h == HIT_SIDE_TARGET) {
-            hit = 1;
+            hit = (h == HIT_WEAK && r >= MEGA_RADIUS) ? 4 : h;
             if (h == HIT_WEAK && r >= MEGA_RADIUS) { /* mega laser: flat boss bonus */
                 game_damage_boss(g, player, MEGA_BONUS_DMG, x, y);
                 game_popup(g, x, y - 34, 0x7FE8FFFF, "MEGA!");
                 game_shake(g, 8);
             }
-            if (g->hit_cd <= 0) { sound_play(SFX_HIT); g->hit_cd = 0.07f; }
+            /* Co-op CROSSFIRE bonus when two teammates strike within 0.45 s. */
+            if (g->num_players > 1 && g->last_hit_t > 0 && g->last_hit_player >= 0 &&
+                g->last_hit_player != player && g->crossfire_cd <= 0 && !g->boss_dead) {
+                g->crossfire_cd = 2.8f;
+                int bonus = g->boss_hp > 12 ? 10 : 0;
+                if (bonus > 0) game_damage_boss(g, player, bonus, x, y - 16);
+                game_popup(g, x, y - 36, 0xFFE854FF, "CROSSFIRE!");
+                game_particles_k(g, x, y, 10, 0xFFE854FF, 280, 4, 60, PK_STAR);
+                sound_play_at(SFX_CROSSFIRE, x);
+            }
+            g->last_hit_player = player;
+            g->last_hit_t = 0.45f;
+            if (g->hit_cd <= 0) { sound_play_at(SFX_HIT, x); g->hit_cd = 0.07f; }
             game_spark(g, x, y, power > 1 ? 46 : 20);
             game_particles_k(g, x, y, power > 1 ? 10 : 4, 0xFFF0A0FF, power > 1 ? 340 : 220, 3, 0, PK_STREAK);
             if (power > 1) { game_hitstop(g, 0.07f); game_rumble(g, player, 0.12f); }
         }
         else if (h == HIT_ARMOR) {
+            if (!hit) hit = HIT_ARMOR;
             game_particles(g, x, y, 3, 0xC0C0C0FF, 90, 3, 0);
-            if (rand() % 6 == 0) { game_popup(g, x, y, 0xA0A0A0FF, "TINK"); sound_play(SFX_TINK); }
+            if (rand() % 6 == 0) { game_popup(g, x, y, 0xA0A0A0FF, "TINK"); sound_play_at(SFX_TINK, x); }
         }
     }
-    if (hit) pl->hits++;
+    return hit;
+}
+
+static void record_hit_feedback(Game *g, Player *pl, int kind, float x, float y) {
+    if (kind == HIT_WEAK || kind == HIT_SIDE_TARGET || kind == 4) {
+        pl->hits++;
+        pl->hit_marker = kind == 4 ? 0.22f : 0.14f;
+        pl->hit_kind = kind;
+        pl->streak++;
+        pl->streak_t = 2.6f;
+        if (pl->streak >= 5 && pl->streak % 5 == 0) {
+            char sbuf[24];
+            snprintf(sbuf, sizeof sbuf, "%dx STREAK!", pl->streak);
+            game_popup(g, x, y - 28, 0xFFE860FF, sbuf);
+        }
+    } else if (kind == HIT_ARMOR) {
+        pl->hit_marker = 0.09f;
+        pl->hit_kind = HIT_ARMOR;
+    } else {
+        pl->streak = 0;
+        pl->streak_t = 0;
+    }
+}
+
+void game_resolve_shot(Game *g,int player,float x,float y,float r,int power) {
+    Player *pl=&g->pl[player];
+    pl->shots++;
+    int kind=resolve_ray(g,player,x,y,r,power);
+    record_hit_feedback(g, pl, kind, x, y);
     game_particles(g, x, y, power > 1 ? 24 : 5, pl->color, power > 1 ? 260 : 110, power > 1 ? 6 : 3, 0);
 }
 
+/* Five independent pellet paths count as one trigger pull for accuracy. */
+void game_shotgun(Game *g,int player,float x,float y) {
+    Player *pl=&g->pl[player];
+    pl->shots++;
+    int best=HIT_NONE;
+    for (int k=-2;k<=2 && !g->boss_dead;k++) {
+        float dx=k*17, dy=k==0 ? 0 : (abs(k)==1 ? -9 : 7);
+        int h=resolve_ray(g,player,x+dx,y+dy,8,2);
+        if (h==4 || (h==HIT_WEAK && best!=4) || (h==HIT_SIDE_TARGET && best!=4 && best!=HIT_WEAK) || (h==HIT_ARMOR && best==HIT_NONE))
+            best=h;
+        game_particles(g,x+dx,y+dy,4,0xFFD591FF,130,3.5f,0);
+    }
+    record_hit_feedback(g, pl, best, x, y);
+}
+
 void game_update_systems(Game *g, float dt) {
+    weapons_update(g,dt);
+    for (int i=0;i<MAX_PLAYERS;i++) {
+        Player *p = &g->pl[i];
+        if (p->hit_marker>0) p->hit_marker-=dt;
+        if (p->weapon_tag_t>0) p->weapon_tag_t-=dt;
+        if (p->streak_t>0) {
+            p->streak_t-=dt;
+            if (p->streak_t<=0) p->streak=0;
+        }
+    }
     for (int i = 0; i < MAX_PROJ; i++) {
         Proj *p = &g->proj[i];
         if (!p->active) continue;
@@ -256,12 +329,16 @@ void game_update_systems(Game *g, float dt) {
     if (g->hitstop_cd > 0) g->hitstop_cd -= dt;
     if (g->warn_cd > 0) g->warn_cd -= dt;
     if (g->hit_cd > 0) g->hit_cd -= dt;
+    if (g->last_hit_t > 0) { g->last_hit_t -= dt; if (g->last_hit_t <= 0) g->last_hit_player = -1; }
+    if (g->crossfire_cd > 0) g->crossfire_cd -= dt;
+    if (g->fade_t > 0) g->fade_t = fmaxf(0, g->fade_t - dt * 2.6f);
     if (g->heal_flash > 0) g->heal_flash -= dt;
     g->shake *= powf(0.02f, dt);
     if (g->shake < 0.3f) g->shake = 0;
 }
 
 void game_clear_systems(Game *g) {
+    for (int i=0;i<MAX_PLAYERS;i++) weapons_reset(&g->pl[i]);
     g->stage_failed = 0;
     memset(g->proj, 0, sizeof g->proj);
     memset(g->parts, 0, sizeof g->parts);
@@ -271,6 +348,8 @@ void game_clear_systems(Game *g) {
     g->banner_t = 0;
     g->hitstop = g->hitstop_cd = 0;
     g->warn_cd = g->hit_cd = 0;
+    g->last_hit_player = -1;
+    g->last_hit_t = g->crossfire_cd = 0;
 }
 
 void game_draw_projectiles(Game *g) {
@@ -329,9 +408,10 @@ void game_draw_particles(Game *g) {
         if (p->t > 0) {
             /* pops in oversized and settles, then fades out in the last third */
             float u = clampf(p->t / 0.9f, 0, 1);
-            float zoom = 0.8f * (1.0f + 0.45f * u * u);
+            float zoom = (strlen(p->msg)>3 ? .59f : .74f) * (1+.28f*u*u);
+            float pad = 10 + text_width(p->msg,zoom)*.5f;
             float a = p->t > 0.3f ? 1.0f : p->t / 0.3f;
-            text_c(p->x, p->y, zoom, col_alpha(p->color, a), "%s", p->msg);
+            text_c(clampf(p->x,pad-view_margin,640+view_margin-pad),p->y, zoom, col_alpha(p->color, a), "%s", p->msg);
         }
     }
 }

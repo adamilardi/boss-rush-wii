@@ -44,10 +44,8 @@ typedef struct BossDef {
     /* Optional: a point worth shooting (used by demo/attract autoplay).
      * Return 0 if nothing is targetable right now. */
     int (*demo_target)(Game *g, int which, float *x, float *y);
-    /* Optional: 0 while this player cannot fire right now (rail magazine
-     * reloading). The mega laser asks first so a limited shot is never
-     * spent into a reload. NULL = always ready. */
-    int (*shoot_ready)(Game *g, int player);
+    int rail; /* the starting pistols use magazines on rail stages */
+    int (*pickup)(Game *g,int player,float x,float y);
     /* Optional: custom look for projectiles with kind > 0 (thrown boards...). */
     void (*draw_proj)(Game *g, const Proj *p);
 } BossDef;
@@ -57,10 +55,26 @@ enum { HIT_NONE = 0, HIT_WEAK = 1, HIT_ARMOR = 2, HIT_SIDE_TARGET = 3 };
 
 extern const BossDef *const BOSS_TABLE[];
 extern const int BOSS_COUNT;
+extern const BossDef BOSS_MEGA_ROBOT;
 extern const BossDef BOSS_BAKERY;
 void bakery_draw_room(void);
 extern const BossDef BOSS_DELI;
 void deli_draw_preview(void);
+void rail_draw_title_preview(Game *g);
+
+/* Difficulty levels (DIFF_NORMAL == 0 so zero-init keeps normal balance). */
+enum { DIFF_NORMAL = 0, DIFF_FAMILY = 1, DIFF_ARCADE = 2 };
+
+typedef enum { W_DUAL, W_RIFLE, W_SHOTGUN, W_GRENADE, W_PLASMA, W_MINIGUN, W_MEGA, W_COUNT } Weapon;
+typedef struct {
+    Weapon selected, fired;
+    int rounds[W_COUNT], hand;
+    float reload[W_COUNT], heat, spin, switch_t, plasma, recoil;
+    float aim_x, aim_y, grenade_t, grenade_x, grenade_y, blast;
+    int overheated;
+    struct { float age,offset; int side; } shells[5];
+    int shell;
+} Arsenal;
 
 typedef struct {
     int joined;
@@ -68,7 +82,11 @@ typedef struct {
     u32 color;
     float x, y;          /* crosshair position */
     int ir_valid;
-    float fire_cd;
+    int ir_had_pos;      /* for velocity-adaptive IR jitter smoothing */
+    float fire_cd, hit_marker;
+    int hit_kind;        /* HIT_WEAK / HIT_SIDE_TARGET / HIT_ARMOR / 4=mega */
+    float weapon_tag_t;  /* brief weapon-name tag near crosshair after switching */
+    Arsenal guns;
     float charge;        /* 0..1 while holding B */
     int charge_ready;      /* latched when charge first hits 1 (ding + burst) */
     int mega;              /* mega-laser shots carried (button 1, limited) */
@@ -80,6 +98,9 @@ typedef struct {
     int damage;          /* damage dealt this fight */
     int shots, hits;
     int saves;           /* projectiles shot down */
+    int rush_damage, rush_shots, rush_hits, rush_saves; /* cumulative BOSS RUSH totals */
+    int streak;          /* consecutive hits/saves without missing */
+    float streak_t;      /* time left to show/keep streak alive */
 } Player;
 
 /* Enemy projectile flying "toward the camera": z goes 0 -> 1, and at 1 it
@@ -138,14 +159,22 @@ struct Game {
     float fight_time;
 
     int team_hp;
+    int team_hp_max;     /* scales by difficulty (0 treated as TEAM_HP_MAX) */
     int team_hp_start;     /* team HP when the current boss started (pause restart) */
+    int difficulty;        /* DIFF_NORMAL / DIFF_FAMILY / DIFF_ARCADE */
     int calm_mode;         /* reduced flash/shake/hit-stop (pause toggle, button 2) */
+    int safe_area;         /* extra overscan padding for CRT / older TVs */
+    int new_record;        /* set on win when beating a saved best time or rank */
     float rush_time;       /* accumulated fight time across a BOSS RUSH run */
+    float fade_t;          /* 0..1 black fade-in transition between screens/stages */
     float team_flash, shake;
     int paused;
     float hitstop;         /* > 0: the fight is frozen for a few frames (impact) */
     float hitstop_cd;      /* min gap between freezes */
     float warn_cd, hit_cd; /* sound-effect throttles (danger alarm, hit tick) */
+    int last_hit_player;   /* co-op CROSSFIRE tracking */
+    float last_hit_t;
+    float crossfire_cd;
     int heal_amount;
     float heal_flash;      /* BOSS RUSH heal-up between bosses */
     int mega_phase_mask;   /* bits: 1 = +mega at 60% HP paid, 2 = +mega at 25% paid */
@@ -165,6 +194,7 @@ float frand(float a, float b);
 float clampf(float v, float a, float b);
 float lerpf(float a, float b, float t);
 float boss_hp_frac(Game *g);
+int game_team_hp_max(const Game *g);
 void game_damage_boss(Game *g, int player, int amount, float x, float y);
 void game_damage_team(Game *g, int amount, float x, float y);
 Proj *game_spawn_proj(Game *g, float sx, float sy, float tx, float ty, float dz,
@@ -189,6 +219,7 @@ int game_nearest_player(Game *g, float x, float y, float *px, float *py);
 
 
 /* Core-only (used by main.c) */
+void game_shotgun(Game *g,int player,float x,float y);
 void game_resolve_shot(Game *g, int player, float x, float y, float r, int power);
 void game_update_systems(Game *g, float dt);
 void game_clear_systems(Game *g);

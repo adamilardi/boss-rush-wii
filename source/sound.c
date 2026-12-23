@@ -9,16 +9,22 @@
 #include "megajaw_pcm.h"
 #include "grindz_pcm.h"
 #include "robot_pcm.h"
+#include "park_pcm.h"
+#include "bakery_pcm.h"
+#include "gfx.h"
 
 /* Short synthesized effects, generated once at startup. Each sound is a
  * small recipe (oscillator sweeps + shaped noise) rather than a plain sine
  * sweep, so shots, pops, clangs and alarms read apart on the Wii Remote
  * speaker and on TV audio. Music loops live in the .pcm files in data/ (render_music.py). */
 #define RATE 32000
-#define CAPACITY 8192
+#define CAPACITY 24576
 static s16 samples[SFX_COUNT][CAPACITY] __attribute__((aligned(32)));
 
 static const struct { int length, volume; } defs[SFX_COUNT] = {
+    [SFX_RIFLE] = {2048,74}, [SFX_SCATTER] = {6656,126},
+    [SFX_LAUNCH] = {4608,110}, [SFX_BLAST] = {8192,126},
+    [SFX_PLASMA] = {7168,110}, [SFX_SPIN] = {1536,58}, [SFX_VENT] = {8192,95},
     [SFX_SHOT]   = {1536, 70},
     [SFX_CHARGE] = {6144, 130},
     [SFX_DAMAGE] = {5120, 145},
@@ -37,8 +43,11 @@ static const struct { int length, volume; } defs[SFX_COUNT] = {
     [SFX_MENU]   = {2048, 80},
     [SFX_JOIN]   = {4096, 105},
     [SFX_START]  = {8192, 115},
-    [SFX_PAUSE]  = {3072, 90},
-    [SFX_MEGA]   = {8192, 155},
+    [SFX_PAUSE]     = {3072, 90},
+    [SFX_MEGA]      = {8192, 155},
+    [SFX_VICTORY]   = {24576, 130},
+    [SFX_GAMEOVER]  = {20480, 125},
+    [SFX_CROSSFIRE] = {6144, 118},
 };
 
 static float noise01(void) { return (rand() / (float)RAND_MAX) * 2.0f - 1.0f; }
@@ -61,6 +70,31 @@ static void gen_sfx(int s) {
         float tt = i / (float)RATE;                 /* seconds */
         float x = 0;
         switch (s) {
+        case SFX_RIFLE:
+            ph+=6.2831853f*(620-510*u)/RATE;
+            x=(noise01()*.63f+saw(ph)*.56f)*expf(-tt*53);
+            break;
+        case SFX_SCATTER:
+        case SFX_BLAST:
+            lp+=(s==SFX_BLAST?.14f:.43f)*(noise01()-lp);
+            ph+=6.2831853f*(s==SFX_BLAST?92:163)*(1-.75f*u)/RATE;
+            x=(lp*1.55f+.55f*sinf(ph))*expf(-u*3.4f);
+            break;
+        case SFX_LAUNCH:
+            ph+=6.2831853f*(92+360*expf(-u*10))/RATE;
+            x=(sinf(ph)+noise01()*.15f)*(1-u)*(1-u);
+            break;
+        case SFX_PLASMA:
+            ph+=6.2831853f*(150+1750*expf(-u*5))/RATE;
+            x=(.6f*sinf(ph)+.3f*sinf(ph*1.52f))*(1-u);
+            break;
+        case SFX_SPIN:
+            x=(.55f*noise01()+.43f*sqr(tt*1870))*expf(-u*4);
+            break;
+        case SFX_VENT:
+            lp+=.22f*(noise01()-lp);
+            x=(noise01()-lp)*sinf(u*3.14159f)*.66f;
+            break;
         case SFX_SHOT:
             ph += 6.2831853f * (900.0f - 600.0f * u) / RATE;
             x = sqr(ph) * 0.55f * expf(-tt * 90) + noise01() * 0.5f * expf(-tt * 180);
@@ -181,6 +215,34 @@ static void gen_sfx(int s) {
             x = zap + boom * (u < 0.6f ? 1.0f : (1 - u) / 0.4f);
             break;
         }
+        case SFX_VICTORY: { /* bright arcade victory fanfare: C5-E5-G5-C6 + triumphant hold */
+            static const float notes[5] = {523.25f, 659.25f, 783.99f, 1046.50f, 1046.50f};
+            int seg = tt < 0.11f ? 0 : tt < 0.22f ? 1 : tt < 0.33f ? 2 : tt < 0.44f ? 3 : 4;
+            float st = seg == 0 ? tt : seg == 1 ? tt - 0.11f : seg == 2 ? tt - 0.22f : seg == 3 ? tt - 0.33f : tt - 0.44f;
+            float f = notes[seg];
+            ph += 6.2831853f * f / RATE;
+            float env = seg == 4 ? expf(-st * 4.2f) : expf(-st * 11.0f);
+            float chord = seg == 4 ? (sinf(tt * 6.2831853f * 523.25f) * 0.25f + sinf(tt * 6.2831853f * 659.25f) * 0.22f + sinf(tt * 6.2831853f * 783.99f) * 0.22f) : 0;
+            x = (sqr(ph) * 0.36f + saw(ph) * 0.22f + sinf(ph * 2) * 0.14f + chord) * env * (st < 0.008f ? st / 0.008f : 1.0f);
+            break;
+        }
+        case SFX_GAMEOVER: { /* classic descending minor cadence: Eb4-D4-Db4-C4 */
+            static const float notes[4] = {311.13f, 293.66f, 277.18f, 261.63f};
+            int seg = tt < 0.14f ? 0 : tt < 0.28f ? 1 : tt < 0.42f ? 2 : 3;
+            float st = seg * 0.14f;
+            float dt_seg = tt - st;
+            float vib = seg == 3 ? 1.0f + 0.015f * sinf(dt_seg * 38.0f) : 1.0f;
+            ph += 6.2831853f * notes[seg] * vib / RATE;
+            float env = seg == 3 ? expf(-dt_seg * 5.0f) : expf(-dt_seg * 7.5f);
+            x = (saw(ph) * 0.45f + sinf(ph * 0.5f) * 0.35f) * env * (dt_seg < 0.01f ? dt_seg / 0.01f : 1.0f);
+            break;
+        }
+        case SFX_CROSSFIRE: { /* sparkling co-op power-chord chime */
+            float f = u < 0.35f ? 880.0f : 1318.5f;
+            ph += 6.2831853f * f / RATE;
+            x = (sinf(ph) * 0.5f + sinf(ph * 1.5f) * 0.3f + sqr(ph) * 0.15f) * powf(1 - u, 1.1f);
+            break;
+        }
         default:
             x = sinf(ph += 6.2831853f * 400.0f / RATE) * (1 - u);
             break;
@@ -189,12 +251,25 @@ static void gen_sfx(int s) {
     }
 }
 
-/* One looping hardware-mixer voice leaves the other voices free for effects. */
+/* One looping hardware-mixer voice leaves the other voices free for effects.
+ * stage < 0 stops music (for victory / game over stings). */
 void music_update(int stage, int paused) {
-    static int playing = -1, was_paused;
-    static const u8 *const tracks[] = {title_pcm, kraken_pcm, megajaw_pcm, grindz_pcm, robot_pcm, megajaw_pcm, title_pcm, robot_pcm};
-    const u32 sizes[] = {title_pcm_size, kraken_pcm_size, megajaw_pcm_size, grindz_pcm_size, robot_pcm_size, megajaw_pcm_size, title_pcm_size, robot_pcm_size};
-    if (stage < 0 || stage >= 8) stage = 0; /* stage 5 park reuses Megajaw; stage 7 deli uses sci-fi synth */
+    static int playing = -2, was_paused;
+    static const u8 *const tracks[] = {
+        title_pcm, kraken_pcm, megajaw_pcm, grindz_pcm, robot_pcm, park_pcm, bakery_pcm, robot_pcm
+    };
+    const u32 sizes[] = {
+        title_pcm_size, kraken_pcm_size, megajaw_pcm_size, grindz_pcm_size,
+        robot_pcm_size, park_pcm_size, bakery_pcm_size, robot_pcm_size
+    };
+    const int ntracks = (int)(sizeof(tracks) / sizeof(tracks[0]));
+    if (stage < 0) {
+        if (playing >= 0) ASND_StopVoice(0);
+        playing = -1;
+        was_paused = 0;
+        return;
+    }
+    if (stage >= ntracks) stage = 0;
     if (playing != stage) {
         if (playing >= 0) ASND_StopVoice(0);
         ASND_SetInfiniteVoice(0, VOICE_MONO_16BIT, 22050, 0, (void *)tracks[stage],
@@ -218,11 +293,26 @@ void sound_init(void) {
     ASND_Pause(0);
 }
 
-void sound_play(Sound s) {
+static void play_panned(Sound s, float pan) {
+    if (pan < -0.65f) pan = -0.65f;
+    if (pan > 0.65f) pan = 0.65f;
+    int vol = defs[s].volume;
+    int left = (int)(vol * (1.0f - pan * 0.55f));
+    int right = (int)(vol * (1.0f + pan * 0.55f));
+    if (left > 255) left = 255;
+    if (right > 255) right = 255;
     int voice = ASND_GetFirstUnusedVoice();
     if (voice >= 0)
         ASND_SetVoice(voice, VOICE_MONO_16BIT, RATE, 0, samples[s],
-                      defs[s].length * sizeof(s16), defs[s].volume, defs[s].volume, NULL);
+                      defs[s].length * sizeof(s16), left, right, NULL);
+}
+
+void sound_play(Sound s) { play_panned(s, 0.0f); }
+
+void sound_play_at(Sound s, float x) {
+    float span = SCREEN_W * 0.5f + view_margin;
+    float pan = span > 1.0f ? (x - SCREEN_W * 0.5f) / span : 0.0f;
+    play_panned(s, pan);
 }
 
 void sound_end(void) {

@@ -28,6 +28,7 @@ void ring(float x, float y, float r, u32 c, int thick);
 void ellipse(float x, float y, float rx, float ry, u32 c);
 void thick_line(float x1, float y1, float x2, float y2, float w, u32 c);
 void arc_ring(float x, float y, float r, float frac, u32 c, float w); /* progress ring */
+void magazine(float x,float y,float w,int rounds,int capacity,float reload,u32 color);
 void bar(float x, float y, float w, float h, float frac, u32 fg, u32 bg);
 
 #endif

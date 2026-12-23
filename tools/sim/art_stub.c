@@ -20,3 +20,4 @@ void spr_sil_xy(int id, float x, float y, float sx, float sy, float ang, u32 col
 
 #include "sound.h"
 void sound_play(Sound sound) { (void)sound; }
+void sound_play_at(Sound sound, float x) { (void)sound; (void)x; }

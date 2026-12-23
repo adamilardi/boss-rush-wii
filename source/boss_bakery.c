@@ -120,13 +120,17 @@ void bakery_draw_room(void) {
     rect(237, 273, 166, 14, 0xE5AF86FF);
     rect(231, 287, 178, 8, 0x773F3EFF);
 
-    /* Worktop, flour sack and peel, plus a stack of pizza boxes. */
+    /* Worktop, flour sack, rolling pin and peel, plus a stack of pizza boxes. */
     rect(20, 263, 158, 33, 0x774548FF);
     grad_rect(15, 254, 168, 11, 0xFFCF8EFF, 0xC88A62FF);
     rect(38, 205, 41, 49, 0xBD8E70FF);
     ellipse(58, 204, 20, 7, 0xF7D9AEFF);
     rect(42, 207, 33, 42, 0xE2B798FF);
     text_c(58, 222, 0.31f, WHITE, "FLOUR");
+    /* Rolling pin & oven mitt resting on the left counter (clear of 3D weapons & HUD). */
+    thick_line(88, 251, 138, 249, 5, 0x895640FF);
+    thick_line(96, 250, 130, 249, 10, 0xBB814FFF);
+    thick_line(96, 248, 130, 247, 4, 0xEFBE7BFF);
     thick_line(128, 241, 170, 233, 5, 0x825343FF);
     ellipse(115, 245, 17, 8, 0xD49A67FF);
     rect(463, 263, 158, 33, 0x774548FF);
@@ -136,6 +140,10 @@ void bakery_draw_room(void) {
         rect(482 + i * 3, 240 - i * 12, 112, 9, 0xFDE0AFFF);
         rect(491 + i * 3, 242 - i * 12, 94, 2, 0xD08765FF);
     }
+    /* Oven mitt perched beside the pizza boxes */
+    ellipse(475, 247, 10, 8, 0x7C374EFF);
+    ellipse(474, 244, 8, 6, 0xBB5467FF);
+    ellipse(466, 242, 5, 4, 0xBB5467FF);
 }
 
 static void bakery_init(Game *g) {
@@ -145,7 +153,8 @@ static void bakery_init(Game *g) {
 }
 
 static void collect_slice(Game *g, float x, float y) {
-    int healed = TEAM_HP_MAX - g->team_hp;
+    int cap = game_team_hp_max(g);
+    int healed = cap - g->team_hp;
     if (healed > SLICE_HEAL) healed = SLICE_HEAL;
     g->team_hp += healed;
     B.slices++;
@@ -157,7 +166,7 @@ static void collect_slice(Game *g, float x, float y) {
     else snprintf(msg, sizeof msg, "+1 SLICE");
     game_popup(g, x, y - 22, 0xA9FF8DFF, msg);
     game_particles(g, x, y, 14, 0xFFD16CFF, 175, 5, 190);
-    sound_play(SFX_POP);
+    sound_play_at(SFX_POP, x);
 }
 
 static void spawn_pizza(Game *g, int slot, int count) {
@@ -349,31 +358,20 @@ static void bakery_draw_boss(Game *g) {
 }
 
 static void bakery_draw_front(Game *g) {
-    rect(19, 73, 130, 29, 0x492534ED);
-    draw_slice(34, 87, 13);
-    text(49, 78, 0.52f, 0xFFF0CDFF, "SLICES %d", B.slices);
+    float pad = g->safe_area ? 12.0f : 0.0f;
+    rect(19 + pad, 73 + pad, 130, 29, 0x492534ED);
+    draw_slice(34 + pad, 87 + pad, 13);
+    text(49 + pad, 78 + pad, 0.52f, 0xFFF0CDFF, "SLICES %d", B.slices);
     int seconds = (int)ceilf(fmaxf(0, STAGE_SECONDS - g->fight_time - 0.002f));
-    rect(516, 73, 105, 29, 0x492534ED);
-    text_c(568, 78, 0.58f, seconds <= 10 ? 0xFF806FFF : WHITE, "%d:%02d", seconds / 60, seconds % 60);
+    rect(516 - pad, 73 + pad, 105, 29, 0x492534ED);
+    text_c(568 - pad, 78 + pad, 0.58f, seconds <= 10 ? 0xFF806FFF : WHITE, "%d:%02d", seconds / 60, seconds % 60);
     if (B.batch >= 0 && B.batch < BATCHES)
-        text_c(CX, 76, 0.54f, WHITE, B.batch < TORNADO_BATCH ? "BATCH %d/%d" : "TORNADO - BATCH %d/%d",
+        text_c(CX, 76 + pad, 0.54f, WHITE, B.batch < TORNADO_BATCH ? "BATCH %d/%d" : "TORNADO - BATCH %d/%d",
                B.batch + 1, BATCHES);
     if (B.jumbo_served && g->state == ST_FIGHT)
-        text_c(CX, 76, 0.57f, WHITE, "HOLD OUT UNTIL ZERO!");
+        text_c(CX, 76 + pad, 0.57f, WHITE, "HOLD OUT UNTIL ZERO!");
     if (B.slice_t > 0)
         draw_slice(B.slice_x, B.slice_y - 14 - (0.75f - B.slice_t) * 54, 18);
-
-    /* First-person oven mitt and rolling pin. The pin bobs on impact. */
-    float kick = 0;
-    for (int i = 0; i < MAX_PLAYERS; i++) kick = fmaxf(kick, g->pl[i].flash);
-    float y = 423 + 2 * sinf(B.time * 3) + kick * 68;
-    thick_line(481, y + 17, 554, y - 14, 8, 0x895640FF);
-    thick_line(490, y + 13, 545, y - 10, 17, 0xBB814FFF);
-    thick_line(489, y + 10, 544, y - 13, 7, 0xEFBE7BFF);
-    ellipse(521, y + 16, 15, 13, 0x7C374EFF);
-    ellipse(519, y + 12, 13, 10, 0xBB5467FF);
-    ellipse(508, y + 8, 7, 6, 0xBB5467FF);
-    rect(511, y + 22, 20, 15, 0x7C374EFF);
 }
 
 static int shot_touches(float x, float y, float cx, float cy, float reach) {

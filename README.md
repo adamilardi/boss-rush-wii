@@ -10,7 +10,7 @@ Up to 4 players point their Wii Remotes at the TV and shoot giant bosses togethe
 | **Megajaw: Fountain Fury** - giant great white at the Unisphere in Flushing Meadows-Corona Park, Queens | playable |
 | **Old Man Grindz: Dead Wheels** - zombie skate session at the Flushing Meadows skatepark, Queens | playable |
 | **Mega Robot: Street Sweep** - a rail-shooter drive that stops at the pier, the Unisphere and the skatepark to shoot the thugs, ending in a giant robot street fight | playable |
-| **Corona Park Crawl** - walk Flushing Meadows-Corona Park in its real layout: food vendors on Meadow Lake, theatre people at the Queens Theatre, soccer players on the south fields, park workers at Willow Lake, skateboarders at the north skatepark, then Megajaw in the Unisphere fountain | playable |
+| **Corona Park Crawl** - fight on the move from Meadow Lake through Queens Zoo and the New York Hall of Science to Megajaw at the Unisphere | playable |
 | **Pizza Panic** - play as bakers, defeat runaway pizzas for food, then face Jumbo Pepperoni | playable |
 | **Bagel Invasion** - Forest Hills, Queens NYC deli rescue: fight aliens on Austin Street while sparing civilians, rescue the deli owners, order any bagel, battle the giant poisoned bagel (attacks depend on your order!), and defeat the Independence Day alien mothership | playable |
 | **BOSS RUSH** - every boss in the order above, with 30 team HP restored between bosses | playable |
@@ -28,13 +28,13 @@ upper bodies, anticipation, squash and stretch, hit-stop, new particles, rumble,
 
 A later polish pass adds UI sounds (menu tick, join chirp, fight-start fanfare, pause blip, charge-ready
 ding), a title backdrop that previews the selected boss with a popping select panel and player slots, a
-low-team-HP red edge warning, phase percentages on the boss bar, damage numbers that pop and settle, and a
+low-team-HP red edge warning, phase markers on the boss bar, damage numbers that pop and settle, and a
 results screen that slides in with team totals, an S-to-D rank, confetti, and a boxed pause panel.
 
 The 1.0 release adds the mega laser (button **1**: a BFG-style beam with limited shots that refill at boss
 phase changes), an attract demo that starts after 25 idle seconds on the title (two bots play the selected
-boss; press any button to take over), repainted Corona Park stop backdrops from real reference photos with the NY State Pavilion
-skyline in the walk, a pause menu that can restart the boss or go back to title, a calm-mode toggle
+boss; press any button to take over), repainted Corona Park stop backdrops from real reference photos with
+projected cover, a pause menu that can restart the boss or go back to title, a calm-mode toggle
 (button **2** while paused: less flashing, shake, and hit-stop), and best clear times and ranks saved to
 `sd:/bossrush/save.txt` and shown on the title screen.
 
@@ -47,6 +47,10 @@ Before/after the art upgrade: `docs/screens/art-before-*.png` vs `docs/screens/a
 
 Megajaw now breaches around the Unisphere as a lit low-poly model. Its bite turns toward the camera, and the eyes, gills, jaw and shadow move with the mesh. The sprite characters use eight-frame CMPR motion tracks baked from the existing painted poses.
 
+The top bar shows boss health and elapsed fight time. A white hit marker confirms a successful
+shot. The lower panels show team HP and each player’s damage, mega shots and the active weapon.
+The eight route markers in Corona Park track progress from Meadow Lake to the Unisphere.
+
 ## Display
 
 The game follows the Wii aspect setting at startup. Press **2** on the title screen to switch between 4:3 and 16:9. Widescreen expands the visible arena and keeps the crosshairs round. On a compatible display, select **EDTV/HDTV (480p)** in Wii Settings and use a component connection. The game disables the vertical copy filter before presenting each frame.
@@ -56,18 +60,41 @@ The game follows the Wii aspect setting at startup. Press **2** on the title scr
 | Button | Action |
 | --- | --- |
 | Point | Move your crosshair (P1 blue, P2 red, P3 green, P4 yellow) |
-| A | Join on the title screen, or drop into a fight in progress. In a fight: shoot, or hold for auto-fire |
+| A | Join on the title screen, or drop into a fight in progress. In a fight, hold to fire or tap once for the laser |
 | B (hold, release) | Charge a big blast (about 0.8 s). It hits everything in a wide circle for 6x damage |
-| 1 | Mega laser: a huge BFG-style beam with a wide blast and bonus damage on weak points. Limited shots: you start each boss with 1 (max 2 carried) and earn +1 each time the boss crosses 60% and 25% HP. Cyan pips under your damage number show your shots. It will not fire (or spend a shot) while your rail-level magazine is reloading. Careful around civilians in the rail levels: the wide blast can hit them too |
-| D-pad left/right | Pick a stage or select BOSS RUSH to play them all in order |
+| 1 | Mega laser: a huge BFG-style beam with a wide blast and bonus damage on weak points. Limited shots: you start each boss with 1 (max 2 carried) and earn +1 each time the boss crosses 60% and 25% HP. Cyan pips on your player panel show your shots. It will not fire (or spend a shot) while your current weapon is reloading or overheated. Careful around civilians in the rail levels: the wide blast can hit them too |
+| D-pad left/right | Pick a stage on the title screen. During play, switch weapons while pointing at the screen |
 | D-pad (no pointer) | If the sensor bar can't see your remote, the D-pad nudges the crosshair |
-| 2 | Switch aspect ratio on the title screen |
+| 2 | Switch aspect ratio on the title screen. Cycle weapons during combat, including when the pointer is lost |
 | + | Start (title), back to title (game over) |
 | - | Pause / resume. In pause: **2** toggles calm mode (less flashing, shake and hit-stop), **A** twice restarts the current boss at its starting team HP, **+** back to title |
 | HOME | Quit back to the Homebrew Channel (works on every screen) |
 
 You need the sensor bar for pointing. Every player who wants in presses A on the title screen,
 then anyone presses +.
+
+## Weapons
+
+Each player starts each encounter with dual pistols and can immediately switch to any of the
+seven weapons. Your panel shows the equipped weapon, remaining rounds or heat, and the cyan
+laser charges. Magazines refill automatically, even while you use another weapon.
+
+| Weapon | How to use it |
+| --- | --- |
+| Dual pistols | Hold A to alternate the first-person pistols. They share 12 rounds in Street Sweep and Corona Park and have unlimited ammo in other stages. |
+| Assault rifle | Hold A for accurate automatic fire. Each magazine holds 24 rounds. |
+| Shotgun | Fire five pellets with one shell. The side markers show the spread. Reloads after five shots. |
+| Grenade launcher | Launches a fast grenade (0.18 s arc) that explodes inside the marked circle, wiping projectiles and blasting enemies even behind cover. Six grenades per magazine. |
+| Plasma cannon | Hold A through the quick purple charge arc. Each blast pierces incoming projectiles and hits targets behind cover. Six blasts per magazine. |
+| Minigun | Hold A for rapid fire. Let go between bursts to cool the barrels. Overheating locks the gun until the meter drains. |
+| Mega laser | Tap A while equipped or press 1 with another weapon. Both use the same limited charges. |
+
+Shoot a glowing supply case in Corona Park to equip its weapon and refill the magazine, cool
+the minigun or gain one laser charge. Each case goes to the first player who shoots it.
+Watch the civilian markers when firing pellets, explosives and piercing blasts.
+
+Run `tools/test-weapons.sh` to check firing, reloads, overheating, pickups, switching and
+shot accounting in the host simulator.
 
 ## How Pizza Panic works
 
@@ -174,7 +201,8 @@ point and shoot.
 * **Headshots** drop a pistol thug or tosser instantly for bonus damage - and every thug knocked out hurts
   the robot a little, so the drive-up is already chipping its HP bar.
 * **Civilians** sometimes wave from behind cover ("CIVILIAN!"). Shooting one costs the team 5 HP - hold fire.
-* **12-round magazine** per player (pips bottom-right): empty it and your remote auto-reloads for 0.75 s.
+* The starting **dual pistols** have a 12-round magazine per player. The bars on your player panel turn amber for the last three shots.
+  When the magazine empties, a progress bar fills during the 0.75-second automatic reload.
   Charged B blasts still work and hit a wide circle.
 * **The Mega Robot** waits at the end of the avenue, the one fully code-drawn backdrop (street, buildings and skyline). Weak points: the glowing chest **CORE** and the red
   **VISOR**; its shoulder **CANNONS** (orange rings, HP bars) can be shot off - they rebuild after 9 s.
@@ -186,37 +214,28 @@ point and shoot.
 
 ## How the Corona Park crawl works
 
-A walking tour of Flushing Meadows-Corona Park (the Unisphere's home) in the Street Sweep engine. The
-route follows the real park, west to east and back to the centre: between stops you walk on foot
-through a 3D version of the park - path, grass, tree avenue, lamps, Meadow Lake and Willow Lake
-beside the path, food carts, the Queens Theatre block, soccer goals, works sheds, the skate fence
-and the Unisphere globe ahead - fighting waves that spawn on the path as you advance. When you
-stop, the pre-rendered painted backdrop of that place takes over. Nobody drives; point and shoot.
-The stop backdrops (Meadow Lake reeds and food carts, the Queens Theatre glass
-drum and white Theaterama tower, the south soccer fields with benches and lamps,
-willow-shaded Willow Lake with its works shed) are painted from real Corona Park
-reference photos kept in `art/ref/park_*.jpg`, and the walk itself now carries the
-New York State Pavilion's disc-topped towers and yellow Tent of Tomorrow ring on
-the western horizon, the Arthur Ashe stadium bowl to the south-east, rowboats
-and a dragon boat on Meadow Lake, and reed beds on Willow Lake.
+The camera follows a curved path through one continuous 3D model of Flushing
+Meadows–Corona Park. You control aim and fire while the camera moves automatically. Shoot as you
+approach each wave. Enemies can throw from cover while you run, and the camera holds
+at the end of the approach if any hostiles remain. Clear them to keep moving.
+The route follows the real South-to-North axis of the park, compressing distances between landmarks for combat.
 
-* **Meadow Lake:** food vendors lob hot dogs from behind food carts (the cook is a 3-hit heavy).
-* **Queens Theatre:** thespians throw pies (2 HP to pop), a knight in prop armour goes heavy, and a
-  civilian waits in the wings. Cover is prop crates and a curtain, with a red carpet on the deck.
-* **Soccer Fields** (the south fields): fast players drive balls in flat and low; the goalie is the
-  heavy (three-ball fan). Cover is benches and a goal frame, on a grass pitch.
-* **Willow Lake works:** grounds crew throw wrenches from behind barricades; the foreman (heavy)
-  sprays three tools at once.
-* **Skatepark** (north): skateboarders launch boards (2 HP to pop) from ledges and cones.
+* **Willow Lake:** start on the wild marsh boardwalk lined with weeping willows, reeds, lily pads, and **swamp anglers** lobbing old rubber boots (the yellow-slicker marsh warden is a 3-hit heavy).
+* **Meadow Lake:** pass the **Meadow Lake Boathouse**, rowing dock, and dragon boats on the west shore while **food vendors** and a giant-toque **master chef** lob mustard-drizzled hot dogs from the eastern kiosks.
+* **Soccer Fields & LIE Crossing:** **Queens FC strikers** drive soccer balls flat and low beside the striped eastern fields (the neon-glove goalie fires a three-ball fan) as you pass under the **Long Island Expressway (I-495) overpass** into the World's Fair core.
+* **Maloof Skatepark:** inside the circular **Astral Fountain** basin on the east side, backwards-cap **skaters** launch boards (2 HP to pop) around the stairs, rails, and graffiti-striped ledges.
+* **NY State Pavilion & Queens Theatre:** on the west side stand the curved glass theatre, the **Tent of Tomorrow** (16 columns, yellow bicycle-wheel truss ring, and stained-glass canopy panels), and the three Astro-View towers. Ruffled-collar **thespians** throw pies (2 HP to pop), a gleaming silver **prop knight** goes heavy, and a civilian waits in the wings.
+* **Queens Zoo:** on the west side beside the white-ribbed **Buckminster Fuller geodesic aviary** and the spinning **Flushing Meadows Carousel**, **escaped monkeys**, **safari zookeepers**, and a **runaway grizzly bear** hurl golden bananas while a civilian waves nearby.
+* **New York Hall of Science:** pass Wallace Harrison's undulating concrete-and-cobalt-glass **Great Hall** and **Rocket Park** (Mercury-Atlas D, Gemini-Titan II, and Saturn V F-1 engine) while wild-haired **mad scientists** and a gold-visor **Apollo astronaut** toss glowing bubbling lab flasks.
 * Civilians (joggers, birders) wander some stops - shooting one costs 5 team HP, and they scatter when
   you move on. Headshots drop fast/medium pests in one hit; every pest knocked out chips the shark's HP.
-* **The Fountain (finale):** Megajaw has claimed the Unisphere pool. She circles (fin only), telegraphs
+* **Unisphere Fountain (finale):** framed by the **Queens Museum** on the west and **Arthur Ashe Stadium** on the east, Megajaw has claimed the circular 310-ft Unisphere reflecting pool. She circles (fin only), telegraphs
   a breach with a red ring, then arcs across the pool - hit her **eye** (yellow) or **open mouth** (red)
-  while she is airborne. Her bite lunge shows a **STOP IT!** meter: fill it during the line-up for a
+  while she is airborne. Her bite lunge shows a **STOP BITE** meter: fill it during the line-up for a
   stopped bonus (+25), or take an 18 HP chomp. Hammerheads leap the barriers between attacks (shoot them
   out of the air for a bonus; spitters lob waterspout globs). Phases: 1 (>60%), 2 FRENZY (<=60%),
   3 FEEDING FRENZY (<=25%: double breaches, more hammerheads).
-* Boss HP scales with player count. With 2 accurate bots the crawl takes about 95 s.
+* Boss HP scales with player count. With 2 accurate bots the crawl takes about 70 s.
 
 ## Install on the Wii
 
@@ -253,7 +272,8 @@ tools/build.sh                    # -> dist/boot.dol, dist/boss-rush-demo.dol, .
 Build flavors (via `EXTRA_CFLAGS`):
 
 * default: the real game (`boot.dol`).
-* `make EXTRA_CFLAGS=-DAUTOPLAY`: demo build. Two bot players join and fight by themselves. Used for emulator testing.
+* `make EXTRA_CFLAGS=-DAUTOPLAY`: demo build. Two bot players join and cycle through the arsenal as they fight. Used for emulator testing.
+  `-DAUTOPLAY_PLAYERS=<1-4>` chooses the number of bots.
   `-DAUTOPLAY_BOSS=<index>` picks the boss (0 Kraken, 1 Megajaw, 2 Old Man Grindz, 3 Mega Robot, 4 Corona Park, 5 Pizza Panic, 6 BOSS RUSH). `tools/build.sh`
   makes all six (`dist/boss-rush-demo.dol`, `-megajaw.dol`, `-grindz.dol`, `-robot.dol`, `-park.dol`, `-rush.dol`).
 * `make EXTRA_CFLAGS=-DINPUT_DEBUG`: shows raw Wii Remote button bits on the title screen.
@@ -291,6 +311,8 @@ source/
   main.c         video/input setup, screen state machine (title, intro, fight, defeat, win, game over), HUD, menus
   game.h         shared types + the BossDef interface
   game.c         systems every boss shares: shots, enemy projectiles, particles, popups, ink splats, damage
+  weapons.c/.h   weapon selection, ammo, firing, cooling and pickups
+  weapon_mesh.c  first-person models, reloads, muzzle effects and shell ejection
   gfx.c/.h       drawing helpers (text, gradients, thick lines, rings, bars)
   art.c/.h       sprite atlases + backgrounds: per-boss texture loading, sprite/ribbon/silhouette drawing (`art_bg_pan` pans a backdrop for the rail level)
   art_gen.h      generated by tools/process_art.py: sprite table (atlas rect, origin, pixels per unit)
@@ -299,7 +321,8 @@ source/
   boss_megajaw.c Megajaw: Fountain Fury (also owns the hammerhead minions and geysers)
   boss_grindz.c  Old Man Grindz: Dead Wheels (owns the zombie riders, skatepark obstacles and thrown-item art)
   boss_rail.c    Mega Robot: Street Sweep (the walking rail-shooter: gates between the Kraken/Megajaw/Grindz backdrops, thugs at each stop, code-drawn street + robot finale)
-  boss_park.c    Corona Park Crawl (same walk engine, six stops in the real park layout: Meadow Lake vendors, Queens Theatre, south soccer fields, Willow Lake works, north skatepark, then the Megajaw fountain finale)
+  park_world.c   Corona Park perspective camera, terrain, scenery and cover
+  boss_park.c    Corona Park Crawl (seven moving encounters and the Megajaw fountain finale)
   boss_bakery.c  Pizza Panic (runaway pizzas, tornado waves, healing slices and Jumbo Pepperoni)
   boss_deli.c    Bagel Invasion (Forest Hills NYC deli rescue, interactive bagel order menu, giant poisoned bagel boss, and Independence Day alien mothership finale)
 data/font.png    generated tile font (tools/make_assets.py)

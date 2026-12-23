@@ -1,0 +1,23 @@
+#ifndef WEAPONS_H
+#define WEAPONS_H
+#include "game.h"
+
+typedef enum { PRIMARY, CHARGED, LASER } Trigger;
+typedef struct {
+    const char *name;
+    int capacity;
+    float interval, reload;
+    u32 accent;
+} WeaponSpec;
+extern const WeaponSpec arsenal[W_COUNT];
+
+void weapons_reset(Player *p);
+void weapons_cycle(Game *g,int i,int direction);
+void weapons_grant(Game *g,int i,Weapon w);
+void weapons_update(Game *g,float dt);
+void weapons_bot(Game *g,int i,float dt,int on_target);
+int weapons_fire(Game *g,int i,Trigger trigger);
+void weapons_draw(Game *g);
+void weapons_hud(const Game *g,int i,float x,float y);
+float weapon_grip_offset(const Game *g,Weapon w);
+#endif

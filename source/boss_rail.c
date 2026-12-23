@@ -19,7 +19,7 @@
  * pour damage into the core while it rushes you or take the slam.
  *
  * Controls are the usual ones (point + A shoot, hold B charged blast) plus
- * a 12-round magazine per player: empty it and you auto-reload (0.75 s).
+ * independent selectable weapons and automatic reloads (weapons.c).
  * Phases by remaining HP: 1 (>60%), 2 ALARMED (<=60%, missile volleys),
  * 3 RAMPAGE (<=25%, charges the camera). The robot only shows phase
  * banners once it is on screen - the drive up is sector 1-3.
@@ -33,8 +33,6 @@
 #define HY          232.0f   /* horizon y */
 #define CX          320.0f
 #define DRIVE_SPEED 13.0f    /* walking speed, world units per second */
-#define MAG_SIZE    12
-#define RELOAD_T    0.75f
 #define MAX_ENEMIES 6
 
 enum { SEC1 = 0, SEC2, SEC3, SEC4, SEC_COUNT };       /* SEC4 = robot arena */
@@ -65,13 +63,11 @@ typedef struct {
     int shots_left;          /* brute / volley burst left in E_FIRE */
 } Enemy;
 
-static struct {
+typedef struct {
     float t;
     int phase;               /* robot phase (mirrors HP once robot is up) */
     int mode, sector;
     float cam_z, vel, go_t, clear_t;
-    int ammo[MAX_PLAYERS];
-    float reload[MAX_PLAYERS];
     int sector_cleared_banner;
     /* pending spawns for the current sector */
     struct SpawnCmd { int type, slot; float delay, at; } queue[8];
@@ -83,7 +79,8 @@ static struct {
     int volley_left, volley_side, cannon_hp[2];
     float cannon_dead[2], hurt;
     float dead_t;
-} R;
+} RailState;
+static RailState R;
 
 /* per-sector tuning (index 0 unused) */
 static const int   E_HP[4]    = {1, 2, 3, 0};            /* pistol, tosser, brute */
@@ -222,7 +219,6 @@ static void robot_weak(float cx, float feet, float rs, float *core_x, float *cor
 static void rail_init(Game *g) {
     memset(&R, 0, sizeof R);
     art_load_bg(ART_BG_KRAKEN); art_load_bg(ART_BG_MEGAJAW); art_load_bg(ART_BG_GRINDZ); /* all three stops' backdrops, kept for crossfades */
-    for (int i = 0; i < MAX_PLAYERS; i++) R.ammo[i] = MAG_SIZE;
     R.mode = R_STOP; R.sector = 0; R.cam_z = SECTOR_Z[0];
     R.phase = 1; R.r_rs = 1.0f; R.r_x = CX;
     setup_sector(g, 0);
@@ -504,12 +500,6 @@ static void update_robot(Game *g, float dt) {
 /* ------------------------------------------------------------------ update */
 static void rail_update(Game *g, float dt) {
     R.t += dt;
-    for (int i = 0; i < MAX_PLAYERS; i++) {
-        if (R.reload[i] > 0) {
-            R.reload[i] -= dt;
-            if (R.reload[i] <= 0) R.ammo[i] = MAG_SIZE;
-        }
-    }
     int fighting = in_fight(g);
 
     /* spawns (run in the intro too, so sector 1 is dressed when the fight starts) */
@@ -1174,7 +1164,6 @@ static void rail_draw_boss(Game *g) {
 }
 
 static void rail_draw_front(Game *g) {
-    float vm = view_margin;
     /* cover crates: projected live while driving, parked at the slots when stopped */
     if (R.mode == R_STOP || R.mode == R_GO || R.mode == R_BOSS || R.mode == R_DONE) {
         for (int i = 0; i < 4; i++) {
@@ -1203,29 +1192,6 @@ static void rail_draw_front(Game *g) {
             }
     } else if (R.mode == R_BOSS)
         text_c(CX, 68, 0.75f, 0xFF6060FF, "TAKE DOWN THE MEGA ROBOT!");
-    /* first-person pistol, bobbing with your steps while walking */
-    float bob = (R.mode == R_MOVE) ? sinf(R.t * 9.0f) * 2.5f * clampf(R.vel / DRIVE_SPEED, 0, 1) : sinf(R.t * 1.8f) * 0.9f;
-    float gx2 = CX + 92, gy2 = 468 + bob;
-    thick_line(gx2 + 4, gy2 + 2, gx2 + 13, gy2 + 22, 13, 0x24282FFF);
-    rect(gx2 - 8, gy2 - 34, 17, 38, 0x2A2E36FF);
-    rect(gx2 - 8, gy2 - 34, 17, 9, 0x454E5EFF);
-    rect(gx2 - 2, gy2 - 40, 4, 7, 0x454E5EFF);
-    disc(gx2 + 3, gy2 + 4, 8, 0xC89868FF);
-    disc(gx2, gy2 - 30, 2.2f, 0x14161AFF);
-    /* ammo (per player, bottom-right) */
-    int row = 0;
-    for (int i = 0; i < MAX_PLAYERS; i++) {
-        if (!g->pl[i].joined) continue;
-        float y = 414 + row * 18;
-        text(408 - vm * 0.0f, y - 6, 0.5f, g->pl[i].color, "P%d", i + 1);
-        if (R.reload[i] > 0) {
-            if (sinf(R.t * 18) > -0.4f) text(446, y - 6, 0.55f, 0xFF4040FF, "RELOAD!");
-        } else {
-            for (int k = 0; k < MAG_SIZE; k++)
-                rect(446 + k * 9, y, 5, 11, k < R.ammo[i] ? 0xFFE8B0FF : 0x4A4A4AFF);
-        }
-        row++;
-    }
 }
 
 /* ---------------------------------------------------------------- shooting */
@@ -1233,16 +1199,7 @@ static int near2(float ax, float ay, float bx, float by, float rr) {
     return (ax - bx) * (ax - bx) + (ay - by) * (ay - by) < rr * rr;
 }
 
-static int rail_shoot_ready(Game *g, int player) { (void)g; return R.reload[player] <= 0; }
-
 static int rail_shoot(Game *g, int player, float x, float y, float r, int power) {
-    if (R.reload[player] > 0) return HIT_NONE;
-    if (--R.ammo[player] <= 0) {
-        R.ammo[player] = 0;
-        R.reload[player] = RELOAD_T;
-        sound_play(SFX_RELOAD);
-        game_popup(g, x, y - 14, g->pl[player].color, "RELOADING!");
-    }
     int result = HIT_NONE;
     /* thugs first, nearest cover first */
     static const int ORDER[4] = {3, 0, 2, 1};
@@ -1256,35 +1213,51 @@ static int rail_shoot(Game *g, int player, float x, float y, float r, int power)
             float hx = e->x, hy = enemy_head_y(e);
             if (e->type == T_CIV) {
                 float bx, by; enemy_center(e, &bx, &by);
+                float cr = fminf(r, 18.0f);
                 if (e->expose > 0.35f &&
-                    (near2(hx, hy, x, y, 14 * s + r) || near2(bx, by, x, y, 24 * s + r))) {
+                    (near2(hx, hy, x, y, 14 * s + cr) || near2(bx, by, x, y, 24 * s + cr))) {
                     e->state = E_FLEE; e->t = 0; e->ko_t = 0;
                     sound_play(SFX_ERROR);
                     game_damage_team(g, DMG_CIV, hx, hy);
                     game_popup(g, hx, hy - 30, 0xFF6060FF, "CIVILIAN!");
-                    return HIT_ARMOR;
+                    if (r<20) return HIT_ARMOR;
+                    if (result==HIT_NONE) result=HIT_ARMOR;
                 }
                 continue;
             }
+            int blast = r >= 25.0f;
             /* headshot: one hit drops pistol/tosser, costs the brute double */
-            if (e->expose > 0.4f && near2(hx, hy, x, y, 13 * s + 6 + r)) {
-                e->hurt = 0.12f;
+            if (e->expose > 0.30f && near2(hx, hy, x, y, 14 * s + 6 + r)) {
+                e->hurt = 0.14f;
+                if (e->state == E_AIM) e->t = fmaxf(0, e->t - 0.45f);
                 if (e->type == T_BRUTE) {
+                    int effective=(e->hp+1)/2;
                     e->hp -= 2 * power;
-                    game_damage_boss(g, player, 5 * power, hx, hy);
+                    game_damage_boss(g,player,5*(power<effective?power:effective) + (power >= 5 ? 4 : 0),hx,hy);
                     if (e->hp <= 0) ko_enemy(g, e, player, 1);
-                } else ko_enemy(g, e, player, 1);
-                return HIT_WEAK;
+                } else {
+                    if (power >= 5) game_damage_boss(g, player, 3, hx, hy);
+                    ko_enemy(g, e, player, 1);
+                }
+                result=HIT_SIDE_TARGET;
+                if (r<20) return result;
+                continue;
             }
-            /* body */
+            /* body (explosive/piercing blasts also hit enemies behind cover) */
             float bx, by; enemy_center(e, &bx, &by);
-            if (e->expose > 0.55f && near2(bx, by, x, y, 25 * s + 4 + r)) {
+            if ((blast || e->expose > 0.40f) && near2(bx, by, x, y, 26 * s + 4 + r)) {
+                int crouched = e->expose <= 0.40f;
+                int effective=power<e->hp?power:e->hp;
                 e->hp -= power;
-                e->hurt = 0.12f;
-                game_damage_boss(g, player, 2 * power, bx, by);
-                game_particles(g, x, y, 5, e->shirt, 180, 4, 200);
-                if (e->hp <= 0) ko_enemy(g, e, player, 0);
-                result = HIT_WEAK;
+                e->hurt = 0.14f;
+                if (e->state == E_AIM) e->t = fmaxf(0, e->t - 0.45f);
+                game_damage_boss(g, player, 2 * effective + (power >= 5 ? 4 : 0), bx, by);
+                game_particles(g, x, y, blast ? 10 : 5, e->shirt, 200, 4, 200);
+                if (e->hp <= 0) {
+                    ko_enemy(g, e, player, 0);
+                    if (crouched) game_popup(g, bx, by - 44, 0xFFB840FF, "COVER BLAST!");
+                }
+                result = HIT_SIDE_TARGET;
                 if (r < 20) return result;
                 continue;
             }
@@ -1293,7 +1266,7 @@ static int rail_shoot(Game *g, int player, float x, float y, float r, int power)
                 y > e->gy - 46 * s && y < e->gy + 2) {
                 game_particles(g, x, y, 4, 0xC8A868FF, 140, 3, 320);
                 if (rand() % 5 == 0) game_popup(g, x, y, 0xC8A868FF, R.sector == 1 ? "HEDGE!" : (R.sector == 2 ? "LEDGE!" : "CRATE!"));
-                result = HIT_ARMOR;
+                if (result==HIT_NONE) result=HIT_ARMOR;
             }
         }
     }
@@ -1409,6 +1382,24 @@ static void rail_draw_proj(Game *g, const Proj *p) {
     }
 }
 
+void rail_draw_title_preview(Game *g) {
+    RailState saved = R;
+    memset(&R, 0, sizeof R);
+    R.t = g->time;
+    R.sector = SEC4;
+    R.mode = R_BOSS;
+    R.cam_z = SECTOR_Z[SEC4] + sinf(g->time * 0.35f) * 6.0f;
+    R.robot_up = 1;
+    R.rstate = RB_IDLE;
+    R.r_x = CX + sinf(g->time * 0.45f) * 38.0f;
+    R.r_rs = 0.88f;
+    R.cannon_hp[0] = R.cannon_hp[1] = CANNON_HP;
+    draw_street_back(g);
+    draw_robot(g);
+    rect(-view_margin, 0, SCREEN_W + 2 * view_margin, SCREEN_H, 0x06102838);
+    R = saved;
+}
+
 const BossDef BOSS_MEGA_ROBOT = {
     .name = "MEGA ROBOT",
     .tagline = "Street Sweep: drive, stop, shoot",
@@ -1422,6 +1413,6 @@ const BossDef BOSS_MEGA_ROBOT = {
     .draw_front = rail_draw_front,
     .shoot = rail_shoot,
     .demo_target = rail_demo_target,
-    .shoot_ready = rail_shoot_ready,
+    .rail = 1,
     .draw_proj = rail_draw_proj,
 };

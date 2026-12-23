@@ -130,3 +130,14 @@ void bar(float x, float y, float w, float h, float frac, u32 fg, u32 bg) {
         rect(x, y, w * frac, h / 3, col_alpha(WHITE, 0.25f));
     }
 }
+
+void magazine(float x,float y,float w,int rounds,int capacity,float reload,u32 color) {
+    if (reload>0) {
+        rect(x,y,w,6,0x49242BFF);
+        rect(x,y,w*(1-reload),6,0xFFAB48FF);
+        return;
+    }
+    float step=w/capacity;
+    for (int i=0;i<capacity;i++)
+        rect(x+i*step,y,step-(step<4?1:2),5,i>=rounds ? 0x354664FF : capacity>3 && rounds<=3 ? 0xFFAB48FF : color);
+}

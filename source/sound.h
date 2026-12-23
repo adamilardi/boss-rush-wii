@@ -16,9 +16,14 @@ typedef enum {
     SFX_START,    /* fight-start fanfare sting */
     SFX_PAUSE,    /* pause on/off blip */
     SFX_MEGA,     /* mega laser fire: beam zap + boom */
+    SFX_VICTORY,  /* victory fanfare sting */
+    SFX_GAMEOVER, /* game over descending cadence */
+    SFX_CROSSFIRE,/* co-op crossfire bonus chime */
+    SFX_RIFLE, SFX_SCATTER, SFX_LAUNCH, SFX_BLAST, SFX_PLASMA, SFX_SPIN, SFX_VENT,
     SFX_COUNT
 } Sound;
 void sound_init(void);
 void sound_play(Sound sound);
+void sound_play_at(Sound sound, float x);
 void sound_end(void);
 void music_update(int stage, int paused);

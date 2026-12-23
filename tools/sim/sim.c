@@ -7,8 +7,8 @@
 #include <string.h>
 #include <math.h>
 #include "game.h"
+#include "weapons.h"
 
-#define FIRE_RATE 0.14f
 static Game G;
 static float bot_tx[MAX_PLAYERS], bot_ty[MAX_PLAYERS], bot_retarget[MAX_PLAYERS];
 
@@ -49,10 +49,7 @@ static void autoplay(Game *g, int bots, float dt) {
         float dx = bot_tx[i] - p->x, dy = bot_ty[i] - p->y, d = sqrtf(dx * dx + dy * dy);
         float step = 520 * dt;
         if (d > step) { p->x += dx / d * step; p->y += dy / d * step; } else { p->x = bot_tx[i]; p->y = bot_ty[i]; }
-        if (d < 25 && p->fire_cd <= 0 && g->state == ST_FIGHT && (rand() % 3 == 0)) {
-            p->fire_cd = FIRE_RATE * 1.6f;
-            game_resolve_shot(g, i, p->x, p->y, 6, 1);
-        }
+        weapons_bot(g,i,dt,d<25);
     }
 }
 
