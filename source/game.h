@@ -59,6 +59,8 @@ extern const BossDef *const BOSS_TABLE[];
 extern const int BOSS_COUNT;
 extern const BossDef BOSS_BAKERY;
 void bakery_draw_room(void);
+extern const BossDef BOSS_DELI;
+void deli_draw_preview(void);
 
 typedef struct {
     int joined;

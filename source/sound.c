@@ -192,9 +192,9 @@ static void gen_sfx(int s) {
 /* One looping hardware-mixer voice leaves the other voices free for effects. */
 void music_update(int stage, int paused) {
     static int playing = -1, was_paused;
-    static const u8 *const tracks[] = {title_pcm, kraken_pcm, megajaw_pcm, grindz_pcm, robot_pcm, megajaw_pcm};
-    const u32 sizes[] = {title_pcm_size, kraken_pcm_size, megajaw_pcm_size, grindz_pcm_size, robot_pcm_size, megajaw_pcm_size};
-    if (stage < 0 || stage >= 6) stage = 0; /* stage 5 park reuses the Megajaw loop */
+    static const u8 *const tracks[] = {title_pcm, kraken_pcm, megajaw_pcm, grindz_pcm, robot_pcm, megajaw_pcm, title_pcm, robot_pcm};
+    const u32 sizes[] = {title_pcm_size, kraken_pcm_size, megajaw_pcm_size, grindz_pcm_size, robot_pcm_size, megajaw_pcm_size, title_pcm_size, robot_pcm_size};
+    if (stage < 0 || stage >= 8) stage = 0; /* stage 5 park reuses Megajaw; stage 7 deli uses sci-fi synth */
     if (playing != stage) {
         if (playing >= 0) ASND_StopVoice(0);
         ASND_SetInfiniteVoice(0, VOICE_MONO_16BIT, 22050, 0, (void *)tracks[stage],
