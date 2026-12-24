@@ -208,11 +208,14 @@ static int resolve_ray(Game *g, int player, float x, float y, float r, int power
                 game_popup(g, x, y - 34, 0x7FE8FFFF, "MEGA!");
                 game_shake(g, 8);
             }
-            /* Co-op CROSSFIRE bonus when two teammates strike within 0.45 s. */
+            /* Co-op CROSSFIRE bonus when two teammates strike within 0.45 s.
+             * Direct boss-bar bonus applies only on HIT_WEAK so stages with
+             * side-target HP floors (Pizza Panic, Bagel Invasion, rail walks)
+             * cannot be drained past their act thresholds. */
             if (g->num_players > 1 && g->last_hit_t > 0 && g->last_hit_player >= 0 &&
                 g->last_hit_player != player && g->crossfire_cd <= 0 && !g->boss_dead) {
                 g->crossfire_cd = 2.8f;
-                int bonus = g->boss_hp > 12 ? 10 : 0;
+                int bonus = (h == HIT_WEAK && g->boss_hp > 12) ? 10 : 0;
                 if (bonus > 0) game_damage_boss(g, player, bonus, x, y - 16);
                 game_popup(g, x, y - 36, 0xFFE854FF, "CROSSFIRE!");
                 game_particles_k(g, x, y, 10, 0xFFE854FF, 280, 4, 60, PK_STAR);

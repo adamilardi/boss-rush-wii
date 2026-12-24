@@ -1180,18 +1180,19 @@ static void rail_draw_front(Game *g) {
         }
     }
     /* sector status under the boss bar */
+    float pad = g->safe_area ? 12.0f : 0.0f;
     if (R.mode == R_MOVE)
-        text_c(CX, 68, 0.75f, col_alpha(0xFFE040FF, 0.85f), ">> SECTOR %d: %s >>", R.sector + 1, LOC_NAME[R.sector]);
+        text_c(CX, 68 + pad, 0.75f, col_alpha(0xFFE040FF, 0.85f), ">> SECTOR %d: %s >>", R.sector + 1, LOC_NAME[R.sector]);
     else if (R.mode == R_STOP) {
         int left = sector_left();
-        text_c(CX, 68, 0.75f, 0xFF6060FF, "SECTOR %d - %s: %d THUG%s LEFT!", R.sector + 1, LOC_NAME[R.sector], left, left == 1 ? "" : "S");
+        text_c(CX, 68 + pad, 0.75f, 0xFF6060FF, "SECTOR %d - %s: %d THUG%s LEFT!", R.sector + 1, LOC_NAME[R.sector], left, left == 1 ? "" : "S");
         for (int i = 0; i < MAX_ENEMIES; i++)
             if (R.en[i].active && R.en[i].type == T_CIV && R.en[i].state != E_FLEE) {
-                text_c(CX, 96, 0.55f, 0x7FE8FFFF, "WATCH FOR CIVILIANS!");
+                text_c(CX, 96 + pad, 0.55f, 0x7FE8FFFF, "WATCH FOR CIVILIANS!");
                 break;
             }
     } else if (R.mode == R_BOSS)
-        text_c(CX, 68, 0.75f, 0xFF6060FF, "TAKE DOWN THE MEGA ROBOT!");
+        text_c(CX, 68 + pad, 0.75f, 0xFF6060FF, "TAKE DOWN THE MEGA ROBOT!");
 }
 
 /* ---------------------------------------------------------------- shooting */

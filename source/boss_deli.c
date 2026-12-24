@@ -157,8 +157,8 @@ static const float DELI_SLOT_S[4]   = {1.00f, 0.92f, 0.92f, 1.00f};
 
 /* Bagel menu card layout */
 static const float CARD_W = 136.0f;
-static const float CARD_H = 148.0f;
-static const float CARD_Y = 188.0f;
+static const float CARD_H = 144.0f;
+static const float CARD_Y = 170.0f;
 static float card_x(int i) { return 30.0f + i * 148.0f; }
 
 static int nplayers(Game *g) { return g->num_players < 1 ? 1 : g->num_players; }
@@ -631,9 +631,9 @@ static void draw_mothership_sky(float t, int overdrive) {
         }
     }
     /* Glowing deli sign down on Austin Street */
-    rect(210, 396, 220, 24, 0x163826FF);
-    rect_outline(210, 396, 220, 24, 0xFFD448FF, 2);
-    text_c(CX, 401, 0.38f, 0xFFE870FF, "FOREST HILLS BAGEL & DELI");
+    rect(210, 376, 220, 24, 0x163826FF);
+    rect_outline(210, 376, 220, 24, 0xFFD448FF, 2);
+    text_c(CX, 381, 0.38f, 0xFFE870FF, "FOREST HILLS BAGEL & DELI");
 }
 
 static void draw_street_cover(int wave) {
@@ -671,11 +671,14 @@ static void draw_street_cover(int wave) {
     }
 }
 
-static void draw_caption_box(const char *title, const char *line, float alpha) {
-    rect(44, 344, 552, 86, col_alpha(0x0B1424E0, alpha));
-    rect_outline(44, 344, 552, 86, col_alpha(0xFFE048FF, alpha), 3);
-    text_c(CX, 354, 0.62f, col_alpha(0xFFE048FF, alpha), "%s", title);
-    text_c(CX, 388, 0.52f, col_alpha(WHITE, alpha), "%s", line);
+static void draw_caption_box(const Game *g, const char *title, const char *line, float alpha) {
+    float pad = g->safe_area ? 12.0f : 0.0f;
+    /* Keep clear of the bottom HUD (418 - pad) and the ST_INTRO tagline (342). */
+    float y = (g->state == ST_INTRO) ? 264.0f : (336.0f - pad);
+    rect(44, y, 552, 72, col_alpha(0x0B1424E0, alpha));
+    rect_outline(44, y, 552, 72, col_alpha(0xFFE048FF, alpha), 3);
+    text_c(CX, y + 9, 0.58f, col_alpha(0xFFE048FF, alpha), "%s", title);
+    text_c(CX, y + 40, 0.50f, col_alpha(WHITE, alpha), "%s", line);
 }
 
 /* --------------------------------------------------------------------------
@@ -1500,7 +1503,7 @@ static void deli_draw_boss(Game *g) {
         break;
 
     case DL_ORDER_MENU: {
-        draw_deli_owner(CX, 206, 1.05f, 1, D.time);
+        draw_deli_owner(CX, 146, 1.05f, 1, D.time);
         /* 4 Interactive Bagel Menu Cards */
         for (int i = 0; i < BAGEL_COUNT; i++) {
             float x0 = card_x(i);
@@ -1571,30 +1574,34 @@ static void deli_draw_boss(Game *g) {
     }
 }
 
-static void draw_top_pill(const char *msg, u32 color) {
+static void draw_top_pill(const Game *g, const char *msg, u32 color) {
+    float pad = g->safe_area ? 12.0f : 0.0f;
+    float y = 60.0f + pad;
     float w = text_width(msg, 0.46f) + 28.0f;
-    rect(CX - w * 0.5f, 59, w, 24, 0x0B1424C8);
-    rect_outline(CX - w * 0.5f, 59, w, 24, col_alpha(color, 0.75f), 2);
-    text_c(CX, 63, 0.46f, color, "%s", msg);
+    rect(CX - w * 0.5f, y, w, 24, 0x0B1424C8);
+    rect_outline(CX - w * 0.5f, y, w, 24, col_alpha(color, 0.75f), 2);
+    text_c(CX, y + 4, 0.46f, color, "%s", msg);
 }
 
 static void deli_draw_front(Game *g) {
     /* Story captions & phase banners */
     if (D.act == DL_CUT_INTRO) {
         if (g->state == ST_INTRO) {
-            draw_caption_box("FOREST HILLS, QUEENS - NYC",
+            draw_caption_box(g, "FOREST HILLS, QUEENS - NYC",
                              "ALIENS LOVE NYC BAGELS & INVADED THE DELI!", 1.0f);
         } else if (D.act_t < 2.4f) {
-            draw_caption_box("DELI UNDER ATTACK!",
+            draw_caption_box(g, "DELI UNDER ATTACK!",
                              "THEY KIDNAPPED THE BAGEL OWNERS!", 1.0f);
         } else {
-            draw_caption_box("RESCUE MISSION!",
+            draw_caption_box(g, "RESCUE MISSION!",
                              "FIGHT TO THE DELI - SPARE THE CIVILIANS!", 1.0f);
         }
         if (g->state == ST_FIGHT) {
-            rect(522, 62, 98, 26, 0x000000A8);
-            rect_outline(522, 62, 98, 26, 0xFFE040FF, 2);
-            text_c(571, 67, 0.42f, 0xFFE040FF, "SKIP >>");
+            float pad = g->safe_area ? 12.0f : 0.0f;
+            float sx = 522.0f - pad, sy = 62.0f + pad;
+            rect(sx, sy, 98, 26, 0x000000A8);
+            rect_outline(sx, sy, 98, 26, 0xFFE040FF, 2);
+            text_c(sx + 49, sy + 5, 0.42f, 0xFFE040FF, "SKIP >>");
         }
         return;
     }
@@ -1603,8 +1610,8 @@ static void deli_draw_front(Game *g) {
         int left_s = (int)ceilf(fmaxf(0, 10.0f - D.act_t));
         char hdr[40];
         snprintf(hdr, sizeof hdr, "PICK YOUR BAGEL! (%d)", left_s);
-        draw_top_pill(hdr, 0xFFE860FF);
-        draw_caption_box("SHOOT A BAGEL TO ORDER!",
+        draw_top_pill(g, hdr, 0xFFE860FF);
+        draw_caption_box(g, "SHOOT A BAGEL TO ORDER!",
                          "YOUR ORDER DECIDES THE BOSS ATTACKS!", 1.0f);
         return;
     }
@@ -1613,31 +1620,31 @@ static void deli_draw_front(Game *g) {
         if (D.act_t < 1.4f) {
             char line[48];
             snprintf(line, sizeof line, "HERE'S YOUR FRESH %s BAGEL!", BAGEL_NAME[D.bagel_type]);
-            draw_caption_box("DELI OWNER:", line, 1.0f);
+            draw_caption_box(g, "DELI OWNER:", line, 1.0f);
         } else {
-            draw_caption_box("DELI OWNER:", "OH NO! THE ALIENS POISONED THE BAGEL!", 1.0f);
+            draw_caption_box(g, "DELI OWNER:", "OH NO! THE ALIENS POISONED THE BAGEL!", 1.0f);
         }
         return;
     }
 
     if (D.act == DL_EAT_BAGEL) {
-        draw_caption_box("BAGEL SAVED! (+25 TEAM HP)",
+        draw_caption_box(g, "BAGEL SAVED! (+25 TEAM HP)",
                          "YUM! EVERYONE EATS THE DELICIOUS BAGEL!", 1.0f);
         return;
     }
 
     if (D.act == DL_SHIP_ARRIVE) {
-        draw_caption_box("WAIT A SECOND... LOOK UP!",
+        draw_caption_box(g, "WAIT A SECOND... LOOK UP!",
                          "THE ALIEN MOTHERSHIP IS IN THE SKY!", 1.0f);
         return;
     }
 
     if (D.act == DL_FINALE_EAT || g->state == ST_DEFEAT) {
         if (D.act == DL_FINALE_EAT && D.act_t < 2.3f) {
-            draw_caption_box("FOREST HILLS IS SAVED!",
+            draw_caption_box(g, "FOREST HILLS IS SAVED!",
                              "EVERYONE EATS BAGELS AGAIN!", 1.0f);
         } else {
-            draw_caption_box("WALKING OUT OF THE DELI...",
+            draw_caption_box(g, "WALKING OUT OF THE DELI...",
                              "\"TILL WE MEET AGAIN, ALIENS!\"", 1.0f);
         }
         return;
@@ -1651,7 +1658,7 @@ static void deli_draw_front(Game *g) {
         else if (D.act == DL_DELI_FIGHT) strcpy(label, "INSIDE THE DELI - RESCUE OWNERS!");
         else if (D.act == DL_BAGEL_BOSS) snprintf(label, sizeof label, "GIANT %s BAGEL BOSS", BAGEL_NAME[D.bagel_type]);
         else if (D.act == DL_MOTHERSHIP) strcpy(label, D.m_overdrive ? "MOTHERSHIP OVERDRIVE!" : "DEFEND FOREST HILLS SKY!");
-        if (label[0]) draw_top_pill(label, 0xFFF2B8FF);
+        if (label[0]) draw_top_pill(g, label, 0xFFF2B8FF);
     }
 }
 
@@ -1661,7 +1668,10 @@ static void deli_draw_front(Game *g) {
 
 static int deli_shoot(Game *g, int player, float x, float y, float r, int power) {
     /* Optional skip button during opening cutscene */
-    if (D.act == DL_CUT_INTRO && x >= 516 && x <= 624 && y >= 58 && y <= 92) {
+    float pad = g->safe_area ? 12.0f : 0.0f;
+    float sx = 522.0f - pad, sy = 62.0f + pad;
+    if (D.act == DL_CUT_INTRO && D.act_t < 4.6f &&
+        x >= sx - 6 && x <= sx + 104 && y >= sy - 4 && y <= sy + 30) {
         D.act_t = 4.6f;
         sound_play(SFX_MENU);
         return HIT_SIDE_TARGET;
