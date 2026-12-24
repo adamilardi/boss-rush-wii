@@ -72,6 +72,66 @@ void game_rumble(Game *g, int player, float secs) {
         if (g->pl[i].joined && (player < 0 || player == i) && g->pl[i].rumble_t < secs) g->pl[i].rumble_t = secs;
 }
 
+void game_rumble_pattern(Game *g, int player, u16 mask) {
+    for (int i = 0; i < MAX_PLAYERS; i++) {
+        if (g->pl[i].joined && (player < 0 || player == i)) {
+            g->pl[i].rumble_mask = mask;
+            g->pl[i].rumble_step = 0;
+        }
+    }
+}
+
+void game_add_overdrive(Game *g, float amount) {
+    if (g->state != ST_FIGHT || g->boss_dead || amount <= 0) return;
+    if (g->overdrive_t > 0) return;
+    g->overdrive = clampf(g->overdrive + amount, 0, 100);
+    if (g->overdrive >= 100.0f) {
+        g->overdrive = 0;
+        g->overdrive_t = 6.0f;
+        sound_play(SFX_OVERDRIVE);
+        game_rumble_pattern(g, -1, 0b111001111);
+        game_banner(g, "TEAM OVERDRIVE! INFINITE AMMO!", 2.0f);
+        for (int i = 0; i < MAX_PLAYERS; i++) {
+            Player *p = &g->pl[i];
+            if (!p->joined) continue;
+            for (int w = 0; w < W_COUNT; w++) {
+                p->guns.reload[w] = 0;
+                p->guns.rounds[w] = arsenal[w].capacity;
+            }
+            p->guns.heat = 0;
+            p->guns.overheated = 0;
+        }
+    }
+}
+
+void game_add_score(Game *g, int player, int pts, float x, float y, const char *tag) {
+    if (pts <= 0 || g->state != ST_FIGHT) return;
+    int mult = g->chain >= 24 ? 4 : g->chain >= 12 ? 3 : g->chain >= 5 ? 2 : 1;
+    if (g->overdrive_t > 0) mult *= 2;
+    int total = pts * mult;
+    g->score += total;
+    if (player >= 0 && player < MAX_PLAYERS) g->pl[player].score += total;
+    if (tag && tag[0]) game_popup(g, x, y, 0xFFE860FF, tag);
+}
+
+void game_buddy_save(Game *g, int saver, int saved, float x, float y) {
+    if (saver < 0 || saved < 0 || saver == saved || saved >= MAX_PLAYERS) return;
+    Player *sp = &g->pl[saved];
+    if (!sp->joined) return;
+    Weapon w = sp->guns.selected;
+    if (arsenal[w].capacity > 0) {
+        sp->guns.rounds[w] = arsenal[w].capacity;
+        sp->guns.reload[w] = 0;
+    } else if (w == W_MINIGUN) {
+        sp->guns.heat = 0;
+        sp->guns.overheated = 0;
+    }
+    game_add_score(g, saver, 300, x, y - 24, "BUDDY SAVE!");
+    game_add_overdrive(g, 14.0f);
+    game_particles_k(g, x, y, 10, 0x70FFE8FF, 240, 4, 60, PK_STAR);
+    sound_play_at(SFX_CROSSFIRE, x);
+}
+
 void game_warn(Game *g) {
     if (g->warn_cd <= 0) { sound_play(SFX_WARN); g->warn_cd = 0.5f; }
 }
@@ -123,6 +183,8 @@ void game_damage_team(Game *g, int amount, float x, float y) {
     sound_play_at(SFX_DAMAGE, x);
     g->team_hp -= amount;
     if (g->team_hp < 0) g->team_hp = 0;
+    g->chain = 0;
+    g->chain_t = 0;
     g->team_flash = g->calm_mode ? 0.1f : 0.35f;
     game_shake(g, 10);
     for (int i = 0; i < MAX_PLAYERS; i++)
@@ -140,9 +202,11 @@ Proj *game_spawn_proj(Game *g, float sx, float sy, float tx, float ty, float dz,
             memset(p, 0, sizeof *p);
             p->active = 1;
             p->sx = sx; p->sy = sy; p->tx = tx; p->ty = ty;
-            p->dz = dz; p->arc = arc; p->r = r; p->hp = hp; p->dmg = dmg;
+            float dscale = g->difficulty == DIFF_FAMILY ? 0.85f : g->difficulty == DIFF_ARCADE ? 1.12f : 1.0f;
+            p->dz = dz * dscale; p->arc = arc; p->r = r; p->hp = hp; p->dmg = dmg;
             p->color = color;
             p->x = sx; p->y = sy; p->cur_r = r * 0.3f;
+            p->target_pl = -1;
             return p;
         }
     }
@@ -188,21 +252,30 @@ static int resolve_ray(Game *g, int player, float x, float y, float r, int power
             game_particles(g, p->x, p->y, 6, p->color, 120, 4, 0);
             game_spark(g, p->x, p->y, 16);
             if (p->hp <= 0) {
+                int aimed_at = p->target_pl;
                 p->active = 0;
                 pl->saves++;
+                g->chain++;
+                g->chain_t = 3.5f;
+                game_add_score(g, player, 100, p->x, p->y, NULL);
+                game_add_overdrive(g, 4.0f);
                 sound_play_at(SFX_POP, p->x);
                 game_particles(g, p->x, p->y, 12, p->color, 220, 6, 200);
                 game_particles_k(g, p->x, p->y, 8, p->color, 300, 4, 300, PK_STREAK);
                 game_spark(g, p->x, p->y, p->cur_r * 1.6f + 10);
-                game_popup(g, p->x, p->y, pl->color, "POP!");
+                if (aimed_at >= 0 && aimed_at != player)
+                    game_buddy_save(g, player, aimed_at, p->x, p->y);
+                else
+                    game_popup(g, p->x, p->y, pl->color, "POP!");
             }
             if (r < 20) break; /* normal shots stop at the first blob */
         }
     }
     if (g->boss && g->state == ST_FIGHT && !g->boss_dead && (!hit || r >= 20)) {
         int h = g->boss->shoot(g, player, x, y, r, power);
-        if (h == HIT_WEAK || h == HIT_SIDE_TARGET) {
-            hit = (h == HIT_WEAK && r >= MEGA_RADIUS) ? 4 : h;
+        if (h == HIT_WEAK || h == HIT_SIDE_TARGET || h == HIT_FLOOR_WEAK) {
+            int is_crit = (h == HIT_WEAK || h == HIT_FLOOR_WEAK);
+            hit = (h == HIT_WEAK && r >= MEGA_RADIUS) ? HIT_MEGA : (is_crit ? HIT_WEAK : HIT_SIDE_TARGET);
             if (h == HIT_WEAK && r >= MEGA_RADIUS) { /* mega laser: flat boss bonus */
                 game_damage_boss(g, player, MEGA_BONUS_DMG, x, y);
                 game_popup(g, x, y - 34, 0x7FE8FFFF, "MEGA!");
@@ -217,16 +290,24 @@ static int resolve_ray(Game *g, int player, float x, float y, float r, int power
                 g->crossfire_cd = 2.8f;
                 int bonus = (h == HIT_WEAK && g->boss_hp > 12) ? 10 : 0;
                 if (bonus > 0) game_damage_boss(g, player, bonus, x, y - 16);
-                game_popup(g, x, y - 36, 0xFFE854FF, "CROSSFIRE!");
+                game_add_score(g, player, 250, x, y - 36, "CROSSFIRE!");
+                game_add_overdrive(g, 12.0f);
                 game_particles_k(g, x, y, 10, 0xFFE854FF, 280, 4, 60, PK_STAR);
                 sound_play_at(SFX_CROSSFIRE, x);
             }
             g->last_hit_player = player;
             g->last_hit_t = 0.45f;
+            g->chain++;
+            g->chain_t = 3.5f;
+            if (g->chain == 5 || g->chain == 12 || g->chain == 24)
+                sound_play_pitched(SFX_CHAIN_UP, x, 1.0f + g->chain * 0.012f);
+            game_add_score(g, player, is_crit ? 60 : 35, x, y, NULL);
+            game_add_overdrive(g, is_crit ? 0.8f : 0.45f);
             if (g->hit_cd <= 0) { sound_play_at(SFX_HIT, x); g->hit_cd = 0.07f; }
-            game_spark(g, x, y, power > 1 ? 46 : 20);
-            game_particles_k(g, x, y, power > 1 ? 10 : 4, 0xFFF0A0FF, power > 1 ? 340 : 220, 3, 0, PK_STREAK);
-            if (power > 1) { game_hitstop(g, 0.07f); game_rumble(g, player, 0.12f); }
+            int heavy = (power >= 6);
+            game_spark(g, x, y, heavy ? 46 : (power > 1 ? 24 : 20));
+            game_particles_k(g, x, y, heavy ? 10 : 4, 0xFFF0A0FF, heavy ? 340 : 220, 3, 0, PK_STREAK);
+            if (heavy) { game_hitstop(g, 0.07f); game_rumble(g, player, 0.12f); }
         }
         else if (h == HIT_ARMOR) {
             if (!hit) hit = HIT_ARMOR;
@@ -238,9 +319,9 @@ static int resolve_ray(Game *g, int player, float x, float y, float r, int power
 }
 
 static void record_hit_feedback(Game *g, Player *pl, int kind, float x, float y) {
-    if (kind == HIT_WEAK || kind == HIT_SIDE_TARGET || kind == 4) {
+    if (kind == HIT_WEAK || kind == HIT_SIDE_TARGET || kind == HIT_FLOOR_WEAK || kind == HIT_MEGA) {
         pl->hits++;
-        pl->hit_marker = kind == 4 ? 0.22f : 0.14f;
+        pl->hit_marker = kind == HIT_MEGA ? 0.22f : 0.14f;
         pl->hit_kind = kind;
         pl->streak++;
         pl->streak_t = 2.6f;
@@ -263,20 +344,22 @@ void game_resolve_shot(Game *g,int player,float x,float y,float r,int power) {
     pl->shots++;
     int kind=resolve_ray(g,player,x,y,r,power);
     record_hit_feedback(g, pl, kind, x, y);
-    game_particles(g, x, y, power > 1 ? 24 : 5, pl->color, power > 1 ? 260 : 110, power > 1 ? 6 : 3, 0);
+    int heavy = (power >= 6);
+    game_particles(g, x, y, heavy ? 22 : (power > 1 ? 8 : 5), pl->color, heavy ? 260 : 120, heavy ? 6 : 3, 0);
 }
 
 /* Five independent pellet paths count as one trigger pull for accuracy. */
-void game_shotgun(Game *g,int player,float x,float y) {
+void game_shotgun(Game *g,int player,float x,float y,int gold) {
     Player *pl=&g->pl[player];
     pl->shots++;
     int best=HIT_NONE;
     for (int k=-2;k<=2 && !g->boss_dead;k++) {
         float dx=k*17, dy=k==0 ? 0 : (abs(k)==1 ? -9 : 7);
-        int h=resolve_ray(g,player,x+dx,y+dy,8,2);
-        if (h==4 || (h==HIT_WEAK && best!=4) || (h==HIT_SIDE_TARGET && best!=4 && best!=HIT_WEAK) || (h==HIT_ARMOR && best==HIT_NONE))
+        int pp = (k == 0 ? 2 : 1) + (gold ? 1 : 0);
+        int h=resolve_ray(g,player,x+dx,y+dy,8,pp);
+        if (h==HIT_MEGA || (h==HIT_WEAK && best!=HIT_MEGA) || (h==HIT_SIDE_TARGET && best!=HIT_MEGA && best!=HIT_WEAK) || (h==HIT_ARMOR && best==HIT_NONE))
             best=h;
-        game_particles(g,x+dx,y+dy,4,0xFFD591FF,130,3.5f,0);
+        game_particles(g,x+dx,y+dy,4,gold ? 0xFFE860FF : 0xFFD591FF,130,3.5f,0);
     }
     record_hit_feedback(g, pl, best, x, y);
 }
@@ -304,10 +387,18 @@ void game_update_systems(Game *g, float dt) {
         if (p->z >= 1) {
             p->active = 0;
             if (g->state == ST_FIGHT) {
-                game_damage_team(g, p->dmg, p->x, p->y);
-                add_splat(g, p->x, p->y, p->r * 1.6f, p->splat);
-                game_particles(g, p->x, p->y, 14, p->color, 260, 7, 300);
-                game_particles_k(g, p->x, p->y, 10, p->color, 380, 4, 400, p->splat && ((p->splat >> 8) & 0xFF) > ((p->splat >> 24) & 0xFF) ? PK_DROP : PK_STREAK);
+                if (p->target_pl >= 0 && p->target_pl < MAX_PLAYERS &&
+                    g->pl[p->target_pl].joined && g->pl[p->target_pl].ducking) {
+                    sound_play_at(SFX_MENU, p->x);
+                    game_popup(g, p->x, p->y - 14, 0x70FFE8FF, "DODGED!");
+                    game_add_score(g, p->target_pl, 150, p->x, p->y, NULL);
+                    game_add_overdrive(g, 8.0f);
+                } else {
+                    game_damage_team(g, p->dmg, p->x, p->y);
+                    add_splat(g, p->x, p->y, p->r * 1.6f, p->splat);
+                    game_particles(g, p->x, p->y, 14, p->color, 260, 7, 300);
+                    game_particles_k(g, p->x, p->y, 10, p->color, 380, 4, 400, p->splat && ((p->splat >> 8) & 0xFF) > ((p->splat >> 24) & 0xFF) ? PK_DROP : PK_STREAK);
+                }
             }
         }
     }
@@ -334,6 +425,8 @@ void game_update_systems(Game *g, float dt) {
     if (g->hit_cd > 0) g->hit_cd -= dt;
     if (g->last_hit_t > 0) { g->last_hit_t -= dt; if (g->last_hit_t <= 0) g->last_hit_player = -1; }
     if (g->crossfire_cd > 0) g->crossfire_cd -= dt;
+    if (g->chain_t > 0) { g->chain_t -= dt; if (g->chain_t <= 0) g->chain = 0; }
+    if (g->overdrive_t > 0) { g->overdrive_t -= dt; if (g->overdrive_t < 0) g->overdrive_t = 0; }
     if (g->fade_t > 0) g->fade_t = fmaxf(0, g->fade_t - dt * 2.6f);
     if (g->heal_flash > 0) g->heal_flash -= dt;
     g->shake *= powf(0.02f, dt);
@@ -353,6 +446,9 @@ void game_clear_systems(Game *g) {
     g->warn_cd = g->hit_cd = 0;
     g->last_hit_player = -1;
     g->last_hit_t = g->crossfire_cd = 0;
+    g->chain = 0;
+    g->chain_t = 0;
+    g->overdrive_t = 0;
 }
 
 void game_draw_projectiles(Game *g) {
@@ -360,8 +456,16 @@ void game_draw_projectiles(Game *g) {
         Proj *p = &g->proj[i];
         if (!p->active) continue;
         float r = p->cur_r;
-        /* danger ring grows as it approaches */
-        if (p->z > 0.55f) ring(p->x, p->y, r + 6 + 4 * sinf(g->time * 20), col_alpha(0xFF3030FF, (p->z - 0.55f) * 2), 3);
+        /* 3-stage danger ring escalates amber -> urgent flashing red (+ double ring for heavy) */
+        if (p->z > 0.40f) {
+            int urgent = p->z > 0.72f;
+            float pulse = urgent ? 4 * sinf(g->time * 24) : 2 * sinf(g->time * 12);
+            u32 rc = urgent ? 0xFF3030FF : 0xFFB838FF;
+            float ra = clampf((p->z - 0.40f) * 1.8f, 0.25f, 1.0f);
+            ring(p->x, p->y, r + 6 + pulse, col_alpha(rc, ra), urgent ? 3 : 2);
+            if (p->dmg >= 8)
+                ring(p->x, p->y, r + 13 - pulse * 0.5f, col_alpha(urgent ? WHITE : 0xFF6038FF, ra * 0.85f), 2);
+        }
         if (p->kind && g->boss && g->boss->draw_proj) { g->boss->draw_proj(g, p); continue; }
         /* default projectile: Kraken ink, or a water spout when it splashes water */
         int water = p->splat && ((p->splat >> 8) & 0xFF) > ((p->splat >> 24) & 0xFF);

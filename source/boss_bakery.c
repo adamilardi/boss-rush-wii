@@ -154,9 +154,12 @@ static void bakery_init(Game *g) {
 
 static void collect_slice(Game *g, float x, float y) {
     int cap = game_team_hp_max(g);
+    int max_heal = g->difficulty == DIFF_ARCADE ? 2 : g->difficulty == DIFF_FAMILY ? 6 : 4;
     int healed = cap - g->team_hp;
-    if (healed > SLICE_HEAL) healed = SLICE_HEAL;
+    if (healed > max_heal) healed = max_heal;
+    if (healed < 0) healed = 0;
     g->team_hp += healed;
+    if (healed > 0) { g->heal_amount = healed; g->heal_flash = 0.9f; }
     B.slices++;
     B.slice_t = 0.75f;
     B.slice_x = x;
@@ -190,12 +193,16 @@ static void start_next_batch(Game *g) {
         B.jumbo_x = CX;
         B.jumbo_y = 225;
         B.jumbo_attack = 1.7f;
-        game_banner(g, "JUMBO PEPPERONI!", 1.1f);
+        sound_play(SFX_ROAR);
+        game_shake(g, 8);
+        game_banner(g, "JUMBO PEPPERONI!", 1.3f);
         return;
     }
     if (B.batch == TORNADO_BATCH) {
         B.crossfire = 1.2f;
-        game_banner(g, "PIZZA TORNADO!", 1.0f);
+        sound_play(SFX_ROAR);
+        game_shake(g, 6);
+        game_banner(g, "PIZZA TORNADO!", 1.1f);
     }
     if (B.batch == BATCHES - 1) game_banner(g, "THE TORNADO IS GROWING!", 1.0f);
     int count = BATCH_SIZE[B.batch];
@@ -352,6 +359,8 @@ static void bakery_draw_boss(Game *g) {
     }
     if (g->state == ST_FIGHT && g->num_players >= 3 && B.batch >= TORNADO_BATCH) {
         float side = B.crossfire_side ? 1 : -1;
+        draw_pie(CX + side * 255, 195, 16, B.time * 5, 1, 0);
+        draw_pie(CX - side * 255, 240, 16, -B.time * 5, 1, 0);
         draw_windup(CX + side * 255, 195, 19, B.crossfire, 0.7f);
         draw_windup(CX - side * 255, 240, 19, B.crossfire, 0.7f);
     }
@@ -369,7 +378,7 @@ static void bakery_draw_front(Game *g) {
         text_c(CX, 76 + pad, 0.54f, WHITE, B.batch < TORNADO_BATCH ? "BATCH %d/%d" : "TORNADO - BATCH %d/%d",
                B.batch + 1, BATCHES);
     if (B.jumbo_served && g->state == ST_FIGHT)
-        text_c(CX, 76 + pad, 0.57f, WHITE, "HOLD OUT UNTIL ZERO!");
+        text_c(CX, 76 + pad, 0.57f, 0xFFE860FF, "BONUS SLICE RUSH!");
     if (B.slice_t > 0)
         draw_slice(B.slice_x, B.slice_y - 14 - (0.75f - B.slice_t) * 54, 18);
 }
@@ -386,6 +395,7 @@ static int bakery_shoot(Game *g, int player, float x, float y, float r, int powe
         if (p->hp <= 0 || !shot_touches(x, y, p->x, p->y, p->radius + r)) continue;
         p->hurt = 0.12f;
         p->hp -= power;
+        if (p->attack < 0.6f) p->attack += 0.35f; /* reactive windup stagger! */
         if (p->hp <= 0) {
             if (B.batch < BATCHES) {
                 int progress = g->boss_hp - (int)(g->boss_hp_max * 0.58f);
@@ -399,16 +409,27 @@ static int bakery_shoot(Game *g, int player, float x, float y, float r, int powe
     if (B.batch == BATCHES && !B.jumbo_served && shot_touches(x, y, B.jumbo_x, B.jumbo_y, JUMBO_RADIUS + r)) {
         int center = shot_touches(x, y, B.jumbo_x, B.jumbo_y, JUMBO_RADIUS * 0.37f + r);
         int damage = (center ? 9 : 4) * power;
-        if (r >= MEGA_RADIUS) damage += MEGA_BONUS_DMG;
+        if (r < MEGA_RADIUS && damage > 42) damage = 42; /* prevent 2-shotting Jumbo with heavy splash */
+        if (r >= MEGA_RADIUS) {
+            damage += MEGA_BONUS_DMG;
+            game_popup(g, B.jumbo_x, B.jumbo_y - 44, 0x7FE8FFFF, "MEGA!");
+            game_shake(g, 8);
+        } else if (center) {
+            game_particles_k(g, x, y, 6, 0xFFE860FF, 220, 4, 80, PK_STAR);
+            if (power >= 2) game_popup(g, x, y - 28, 0xFFE860FF, "BULLSEYE!");
+        }
         B.jumbo_hurt = 0.12f;
         if (damage >= g->boss_hp) {
             damage = g->boss_hp - 1;
             B.jumbo_served = 1;
+            sound_play(SFX_BLOCK);
+            game_hitstop(g, 0.1f);
+            game_particles(g, B.jumbo_x, B.jumbo_y, 34, 0xFFE868FF, 320, 7, 180);
             collect_slice(g, B.jumbo_x, B.jumbo_y);
-            game_banner(g, "JUMBO DOWN!", 1.1f);
+            game_banner(g, "JUMBO DOWN! BONUS SLICE RUSH!", 1.4f);
         }
         game_damage_boss(g, player, damage, B.jumbo_x, B.jumbo_y);
-        hit = HIT_SIDE_TARGET;
+        hit = center ? HIT_FLOOR_WEAK : HIT_SIDE_TARGET;
     }
     return hit;
 }
@@ -444,6 +465,7 @@ static int bakery_demo_target(Game *g, int which, float *x, float *y) {
 static void bakery_draw_proj(Game *g, const Proj *p) {
     (void)g;
     float r = p->cur_r;
+    ring(p->x, p->y, r + 2, 0xFFF4B4E0, 2); /* crisp contrast rim against the red tornado */
     disc(p->x, p->y, r, 0xA13029FF);
     disc(p->x - r * 0.09f, p->y - r * 0.10f, r * 0.82f, 0xEB6245FF);
     for (int i = 0; i < 3; i++) {

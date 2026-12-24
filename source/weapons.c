@@ -5,17 +5,17 @@
 #include "sound.h"
 
 const WeaponSpec arsenal[W_COUNT] = {
-    [W_DUAL]    = {"DUAL",    12,.14f,.75f,0xF7C55BFF},
-    [W_RIFLE]   = {"RIFLE",   24,.095f,.90f,0x84E8A8FF},
-    [W_SHOTGUN] = {"SHOTGUN",  5,.46f,.95f,0xFF983AFF},
-    [W_GRENADE] = {"GRENADE",  6,.48f,1.05f,0xB4EE59FF},
-    [W_PLASMA]  = {"PLASMA",   6,.20f,.90f,0xB785FFFF},
+    [W_DUAL]    = {"DUAL",    12,.110f,.60f,0xF7C55BFF},
+    [W_RIFLE]   = {"RIFLE",   24,.135f,.90f,0x84E8A8FF},
+    [W_SHOTGUN] = {"SHOTGUN",  5,.460f,.95f,0xFF983AFF},
+    [W_GRENADE] = {"GRENADE",  6,.480f,1.05f,0xB4EE59FF},
+    [W_PLASMA]  = {"PLASMA",   6,.200f,.90f,0xB785FFFF},
     [W_MINIGUN] = {"MINIGUN",  0,.055f,0,0xFF5E35FF},
-    [W_MEGA]    = {"LASER",    0,.45f,0,0x59EFFFFF}
+    [W_MEGA]    = {"LASER",    0,.450f,0,0x59EFFFFF}
 };
 
 static int capacity(const Game *g,Weapon w) {
-    if (w==W_DUAL && !g->boss->rail) return 0;
+    if (w==W_DUAL && (!g->boss || !g->boss->rail)) return 0;
     return arsenal[w].capacity;
 }
 
@@ -26,7 +26,14 @@ void weapons_reset(Player *p) {
     p->weapon_tag_t=0;
     p->streak=0; p->streak_t=0;
     p->charge_ready=0;
+    p->ducking=0;
     for (int w=0;w<W_COUNT;w++) p->guns.rounds[w]=arsenal[w].capacity;
+}
+
+void weapons_refill_keep_selected(Player *p) {
+    Weapon keep = p->guns.selected;
+    weapons_reset(p);
+    if (keep < W_COUNT) p->guns.selected = keep;
 }
 
 static void equip(Player *p,Weapon w) {
@@ -50,10 +57,71 @@ void weapons_grant(Game *g,int i,Weapon w) {
     equip(p,w);
     p->guns.rounds[w]=arsenal[w].capacity;
     p->guns.reload[w]=0;
+    p->guns.reload_fumbled=0;
     if (w==W_MINIGUN) { p->guns.heat=0; p->guns.overheated=0; }
     if (w==W_MEGA && p->mega<MEGA_MAX) p->mega++;
     sound_play_at(SFX_JOIN,p->x);
     game_popup(g,p->x,p->y-34,p->color,arsenal[w].name);
+}
+
+void weapons_grant_overclock(Game *g,int i,Weapon w) {
+    Player *p=&g->pl[i];
+    weapons_grant(g,i,w);
+    if (arsenal[w].capacity>0) p->guns.gold_mag[w]=arsenal[w].capacity;
+    else if (w==W_MINIGUN) p->guns.gold_mag[w]=30;
+    /* Co-op crate bonus: instantly reload all teammates' active weapons! */
+    for (int j=0;j<MAX_PLAYERS;j++) {
+        if (j==i || !g->pl[j].joined) continue;
+        Weapon tw=g->pl[j].guns.selected;
+        g->pl[j].guns.reload[tw]=0;
+        g->pl[j].guns.reload_fumbled=0;
+        if (arsenal[tw].capacity>0) g->pl[j].guns.rounds[tw]=arsenal[tw].capacity;
+        if (tw==W_MINIGUN) { g->pl[j].guns.heat=0; g->pl[j].guns.overheated=0; }
+        game_popup(g,g->pl[j].x,g->pl[j].y-26,0xFFE860FF,"RELOADED!");
+    }
+    game_popup(g,p->x,p->y-52,0xFFE860FF,"OVERCLOCK!");
+}
+
+int weapons_start_reload(Game *g,int i) {
+    Player *p=&g->pl[i];
+    Arsenal *a=&p->guns;
+    Weapon w=a->selected;
+    int cap=capacity(g,w);
+    if (!p->joined || g->paused || g->state!=ST_FIGHT || g->boss_dead) return 0;
+    if (cap<=0 || a->reload[w]>0 || a->rounds[w]>=cap) return 0;
+    a->reload[w]=arsenal[w].reload;
+    a->reload_fumbled=0;
+    sound_play_at(SFX_RELOAD,p->x);
+    game_rumble_pattern(g,i,0b1010);
+    return 1;
+}
+
+int weapons_try_active_reload(Game *g,int i) {
+    Player *p=&g->pl[i];
+    Arsenal *a=&p->guns;
+    Weapon w=a->selected;
+    if (!p->joined || g->paused || g->state!=ST_FIGHT || g->boss_dead) return 0;
+    if (a->reload[w]<=0 || arsenal[w].reload<=0 || a->reload_fumbled) return 0;
+    float u=1.0f-a->reload[w]/arsenal[w].reload;
+    if (u>=0.52f && u<=0.78f) {
+        a->reload[w]=0;
+        a->rounds[w]=arsenal[w].capacity;
+        a->gold_mag[w]=arsenal[w].capacity;
+        a->reload_fumbled=0;
+        sound_play_at(SFX_ACTIVE_RELOAD,p->x);
+        game_rumble_pattern(g,i,0b10011);
+        game_particles_k(g,p->x,p->y,10,0xFFE860FF,200,4,40,PK_STAR);
+        game_popup(g,p->x,p->y-36,0xFFE860FF,"PERFECT RELOAD!");
+        game_add_overdrive(g,10.0f);
+        return 1;
+    }
+    a->reload_fumbled=1;
+    if (g->difficulty!=DIFF_FAMILY) {
+        a->reload[w]+=0.20f;
+        sound_play_at(SFX_TINK,p->x);
+        game_popup(g,p->x,p->y-30,0xFF7050FF,"JAM!");
+    }
+    return 0;
 }
 
 float weapon_grip_offset(const Game *g,Weapon w) {
@@ -87,8 +155,8 @@ int weapons_fire(Game *g,int i,Trigger trigger) {
     if (!p->joined || g->paused || g->state!=ST_FIGHT || g->boss_dead) return 0;
     if (trigger==PRIMARY && p->fire_cd>0) return 0;
     if (trigger==PRIMARY && g->boss->pickup && g->boss->pickup(g,i,p->x,p->y)) return 1;
-    if (a->reload[a->selected]>0 || (a->selected==W_MINIGUN && a->overheated)) {
-        if (trigger!=PRIMARY) sound_play_at(SFX_TINK,p->x);
+    /* Scope reload/overheat lock strictly to PRIMARY so emergency Mega Laser & Charged B always work! */
+    if (trigger==PRIMARY && (a->reload[a->selected]>0 || (a->selected==W_MINIGUN && a->overheated))) {
         return 0;
     }
     if (trigger!=CHARGED && w==W_MEGA && !p->mega) {
@@ -99,56 +167,74 @@ int weapons_fire(Game *g,int i,Trigger trigger) {
     }
     if (trigger==PRIMARY && w==W_PLASMA && a->plasma<1) return 0;
 
+    int overdrive = (g->overdrive_t > 0);
+    int gold = overdrive || (trigger==PRIMARY && a->gold_mag[w] > 0);
+    if (trigger==PRIMARY && a->gold_mag[w] > 0) a->gold_mag[w]--;
+
     static const Sound sounds[]={SFX_SHOT,SFX_RIFLE,SFX_SCATTER,SFX_LAUNCH,SFX_PLASMA,SFX_SPIN,SFX_MEGA};
     sound_play_at(trigger==CHARGED ? SFX_CHARGE : sounds[w],p->x);
-    if (trigger!=LASER && capacity(g,w) && --a->rounds[w]==0) {
+    if (trigger==PRIMARY && !overdrive && capacity(g,w) && --a->rounds[w]==0) {
         a->reload[w]=arsenal[w].reload;
+        a->reload_fumbled=0;
         sound_play_at(SFX_RELOAD,p->x);
     }
     a->recoil=1;
     a->aim_x=p->x; a->aim_y=p->y;
     a->fired=trigger==CHARGED ? W_PLASMA : w;
+    a->fired_gold=gold;
     a->plasma=0;
     p->flash=.066f;
-    p->fire_cd=fmaxf(p->fire_cd,trigger==CHARGED ? .22f : arsenal[w].interval);
+    float base_cd = trigger==CHARGED ? .22f : arsenal[w].interval;
+    if (overdrive && trigger==PRIMARY) base_cd /= 1.4f;
+    p->fire_cd=fmaxf(p->fire_cd,base_cd);
     if (trigger==CHARGED) {
-        game_rumble(g,i,.12f);
+        game_rumble_pattern(g,i,0b111110011);
         game_shake(g,4);
-        game_resolve_shot(g,i,p->x,p->y,42,6);
+        game_resolve_shot(g,i,p->x,p->y,46,8);
         return 1;
     }
     switch (w) {
     case W_DUAL:
         a->hand^=1;
         eject(g,a,a->hand?1:-1);
-        game_resolve_shot(g,i,p->x,p->y,7,1);
+        game_rumble_pattern(g,i,0b1100);
+        game_resolve_shot(g,i,p->x,p->y,7,1+(gold?1:0));
         break;
     case W_RIFLE:
         eject(g,a,1);
-        game_resolve_shot(g,i,p->x,p->y,8,2);
+        game_rumble_pattern(g,i,0b1100);
+        game_resolve_shot(g,i,p->x,p->y,8,2+(gold?1:0));
         break;
     case W_SHOTGUN:
         eject(g,a,1);
-        game_shotgun(g,i,p->x,p->y);
-        game_rumble(g,i,.11f);
+        game_shotgun(g,i,p->x,p->y,gold);
+        game_rumble_pattern(g,i,0b111110011);
         break;
     case W_GRENADE:
+        a->drum_step=(a->drum_step+1)%6;
         a->grenade_t=.18f;
         a->grenade_x=p->x; a->grenade_y=p->y;
-        game_rumble(g,i,.09f);
+        game_rumble_pattern(g,i,0b11101100);
         break;
     case W_PLASMA:
         /* Wide shots pierce incoming projectiles and blast behind cover. */
-        game_resolve_shot(g,i,p->x,p->y,40,8);
-        game_rumble(g,i,.10f);
+        game_resolve_shot(g,i,p->x,p->y,40,6+(gold?2:0));
+        game_rumble_pattern(g,i,0b11110010);
         break;
-    case W_MINIGUN:
+    case W_MINIGUN: {
         a->hand^=1;
         eject(g,a,1);
-        game_resolve_shot(g,i,p->x+frand(-8,8),p->y+frand(-6,6),8,a->hand?2:1);
-        a->heat=fminf(1,a->heat+.032f);
-        if (a->heat>=1) { a->overheated=1; sound_play_at(SFX_VENT,p->x); }
+        int hot_zone = (a->heat >= 0.60f && a->heat <= 0.92f);
+        if (hot_zone) a->fired_gold = 1;
+        int mp = 1 + ((hot_zone || gold) ? 1 : 0);
+        game_rumble_pattern(g,i,0b10101010);
+        game_resolve_shot(g,i,p->x+frand(-8,8),p->y+frand(-6,6),8,mp);
+        if (!overdrive) {
+            a->heat=fminf(1,a->heat+.032f);
+            if (a->heat>=1) { a->overheated=1; sound_play_at(SFX_VENT,p->x); }
+        }
         break;
+    }
     case W_MEGA: laser(g,i); break;
     default: break;
     }
@@ -176,10 +262,14 @@ void weapons_update(Game *g,float dt) {
         Arsenal *a=&p->guns;
         for (int w=0;w<W_COUNT;w++) {
             if (a->reload[w]<=0) continue;
-            a->reload[w]-=dt;
+            float rrate = (w == (int)a->selected) ? (p->ducking ? 2.0f : 1.0f)
+                        : (g->difficulty == DIFF_FAMILY ? 1.0f : 0.65f);
+            a->reload[w]-=dt*rrate;
             if (a->reload[w]<=0) {
+                a->reload[w]=0;
+                a->reload_fumbled=0;
                 a->rounds[w]=arsenal[w].capacity;
-                if (w==(int)a->selected) game_rumble(g,i,.06f);
+                if (w==(int)a->selected) game_rumble_pattern(g,i,0b1010);
             }
         }
         if (a->selected==W_MINIGUN)
@@ -202,7 +292,7 @@ void weapons_update(Game *g,float dt) {
                 sound_play_at(SFX_BLAST,a->grenade_x);
                 game_shake(g,8);
                 game_spray(g,a->grenade_x,a->grenade_y,24,0xFFA245FF,260,44,PK_STREAK);
-                game_resolve_shot(g,i,a->grenade_x,a->grenade_y,88,9);
+                game_resolve_shot(g,i,a->grenade_x,a->grenade_y,88,7+(a->fired_gold?2:0));
             }
         }
     }

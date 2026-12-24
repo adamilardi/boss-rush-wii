@@ -12,8 +12,12 @@ typedef struct {
 extern const WeaponSpec arsenal[W_COUNT];
 
 void weapons_reset(Player *p);
+void weapons_refill_keep_selected(Player *p);
 void weapons_cycle(Game *g,int i,int direction);
 void weapons_grant(Game *g,int i,Weapon w);
+void weapons_grant_overclock(Game *g,int i,Weapon w);
+int weapons_start_reload(Game *g,int i);
+int weapons_try_active_reload(Game *g,int i);
 void weapons_update(Game *g,float dt);
 void weapons_bot(Game *g,int i,float dt,int on_target);
 int weapons_fire(Game *g,int i,Trigger trigger);

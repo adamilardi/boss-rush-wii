@@ -40,16 +40,20 @@ int main(void) {
     weapons_cycle(&g,0,1);
     tick(10);
     assert(a->selected==W_RIFLE && g.pl[1].guns.selected==W_DUAL);
-    for (int k=0;k<24;k++) { assert(weapons_fire(&g,0,PRIMARY)); tick(7); }
-    assert(a->reload[W_RIFLE]>0 && !weapons_fire(&g,0,LASER) && p->mega==1);
+    for (int k=0;k<24;k++) { assert(weapons_fire(&g,0,PRIMARY)); tick(10); }
+    assert(a->reload[W_RIFLE]>0 && !weapons_fire(&g,0,PRIMARY) && p->mega==1);
+    /* Emergency Mega Laser & Active Reload work while reloading! */
+    assert(weapons_fire(&g,0,LASER) && p->mega==0);
+    p->mega=1;
+    tick(22); /* advance into 52%..78% Active Reload sweet spot */
+    assert(weapons_try_active_reload(&g,0) && a->reload[W_RIFLE]==0 && a->gold_mag[W_RIFLE]==24);
     weapons_cycle(&g,0,1);
     tick(10);
     int shots=p->shots, hits=p->hits;
     rays=0;
     assert(weapons_fire(&g,0,PRIMARY) && rays==5 && a->rounds[W_SHOTGUN]==4);
     assert(p->shots==shots+1 && p->hits==hits+1);
-    tick(70);
-    assert(a->rounds[W_RIFLE]==24);
+    tick(30);
     weapons_cycle(&g,0,1);
     tick(10);
     p->x=123;
@@ -71,6 +75,7 @@ int main(void) {
     assert(weapons_fire(&g,0,PRIMARY) && rays==2 && p->saves==2);
     weapons_cycle(&g,0,1);
     tick(15);
+    g.overdrive=0; g.overdrive_t=0; /* test normal minigun overheat outside Team Overdrive */
     for (int k=0;k<60 && !a->overheated;k++) {
         assert(weapons_fire(&g,0,PRIMARY));
         tick(4);
@@ -80,6 +85,7 @@ int main(void) {
     assert(!a->overheated && a->heat==0);
     weapons_cycle(&g,0,1);
     tick(10);
+    g.boss_hp=1000;
     assert(a->selected==W_MEGA && weapons_fire(&g,0,PRIMARY));
     assert(!p->mega && last_radius==MEGA_RADIUS && g.boss_hp==960);
     tick(40);

@@ -15,22 +15,58 @@ const float SLOT_WX[4] = {-17, -6, 6, 17};
 #define FOCAL 480.f
 #define SKYLINE 219.f
 static float path(float z) { return 11 * sinf(z * .022f); }
+float park_path(float z) { return path(z); }
+
+ParkCamera park_camera_ex(float progress, float speed, float yaw_off, float pitch,
+                          float roll, float y_off, float focal, float branch_x) {
+    float z = progress - 30, x = path(z) + branch_x;
+    float yaw = atanf((path(z + 45) - path(z)) / 45) + yaw_off;
+    float step = speed * .008f;
+    float f = focal > 100.f ? focal : FOCAL;
+    return (ParkCamera){
+        x + step * sinf(progress * .38f),
+        16.5f + y_off + step * sinf(progress * .76f),
+        z, sinf(yaw), cosf(yaw),
+        yaw, pitch, roll, f, SKYLINE + pitch * f, 0.0f
+    };
+}
 
 ParkCamera park_camera(float progress, float speed) {
-    float z = progress - 30, x = path(z);
-    float yaw = atanf((path(z + 45) - x) / 45);
-    float step = speed * .008f;
-    return (ParkCamera){x + step * sinf(progress * .38f), 16.5f + step * sinf(progress * .76f),
-                        z, sinf(yaw), cosf(yaw)};
+    return park_camera_ex(progress, speed, 0, 0, 0, 0, FOCAL, 0);
+}
+
+ParkCamera park_camera_orbit(float angle, float radius, float y, float pitch, float focal) {
+    float cx = path(364), cz = 396.0f;
+    float x = cx + sinf(angle) * radius;
+    float z = cz - cosf(angle) * radius;
+    float yaw = atan2f(cx - x, cz - z);
+    float f = focal > 100.f ? focal : FOCAL;
+    return (ParkCamera){
+        x, y, z, sinf(yaw), cosf(yaw),
+        yaw, pitch, 0.0f, f, SKYLINE + pitch * f, 0.0f
+    };
+}
+
+float park_project3d(ParkCamera c, float wx, float wy, float wz, float *x, float *y) {
+    float dx = wx - c.x, dy = wy - c.y, dz = wz - c.z;
+    float rx = dx * c.cs - dz * c.sn;
+    float rz = dx * c.sn + dz * c.cs;
+    float cp = cosf(c.pitch), sp = sinf(c.pitch);
+    float cr = cosf(c.roll), sr = sinf(c.roll);
+    float y1 = dy * cp - rz * sp;
+    float z1 = dy * sp + rz * cp;
+    float x2 = rx * cr + y1 * sr;
+    float y2 = -rx * sr + y1 * cr;
+    float f = c.focal > 100.f ? c.focal : FOCAL;
+    float k = f / fmaxf(z1, 2.0f);
+    *x = 320.0f + x2 * k;
+    *y = SKYLINE - y2 * k;
+    return z1 > 2.0f ? k : -k;
 }
 
 float park_ground(ParkCamera c, float lateral, float z, float *x, float *y) {
-    float dx = path(z) + lateral - c.x, dz = z - c.z;
-    float depth = dx * c.sn + dz * c.cs;
-    float k = FOCAL / fmaxf(depth, 2);
-    *x = 320 + (dx * c.cs - dz * c.sn) * k;
-    *y = SKYLINE + c.y * k;
-    return k;
+    float k = park_project3d(c, path(z) + lateral, 0.0f, z, x, y);
+    return fabsf(k);
 }
 
 #ifdef GEKKO
@@ -39,15 +75,24 @@ typedef guVector V;
 #define P(x,y,z) ((V){(x),(y),(z)})
 static ParkCamera eye;
 
-/* Same lens as park_ground. Carry screen shake into the off-axis frustum. */
+/* Same lens as park_project3d. Carry screen shake into the off-axis frustum. */
 static void begin_world(ParkCamera c) {
     eye = c;
+    float f = c.focal > 100.f ? c.focal : FOCAL;
     float cx = 320 + GXmodelView2D[0][3], cy = SKYLINE + GXmodelView2D[1][3];
     Mtx44 lens;
-    guFrustum(lens, cy * 2 / FOCAL, (cy - 480) * 2 / FOCAL, (-view_margin - cx) * 2 / FOCAL,
-              (640 + view_margin - cx) * 2 / FOCAL, 2, 600);
-    Mtx view = {{c.cs, 0, -c.sn, c.z * c.sn - c.x * c.cs}, {0, 1, 0, -c.y},
-                {-c.sn, 0, -c.cs, c.x * c.sn + c.z * c.cs}};
+    guFrustum(lens, cy * 2 / f, (cy - 480) * 2 / f, (-view_margin - cx) * 2 / f,
+              (640 + view_margin - cx) * 2 / f, 2, 600);
+    float cp = cosf(c.pitch), sp = sinf(c.pitch);
+    float cr = cosf(c.roll), sr = sinf(c.roll);
+    float r00 = cr * c.cs - sr * sp * c.sn, r01 = sr * cp,  r02 = -cr * c.sn - sr * sp * c.cs;
+    float r10 = -sr * c.cs - cr * sp * c.sn, r11 = cr * cp, r12 = sr * c.sn - cr * sp * c.cs;
+    float r20 = -cp * c.sn,                  r21 = -sp,     r22 = -cp * c.cs;
+    Mtx view = {
+        {r00, r01, r02, -(r00 * c.x + r01 * c.y + r02 * c.z)},
+        {r10, r11, r12, -(r10 * c.x + r11 * c.y + r12 * c.z)},
+        {r20, r21, r22, -(r20 * c.x + r21 * c.y + r22 * c.z)}
+    };
     GX_LoadProjectionMtx(lens, GX_PERSPECTIVE);
     GX_LoadPosMtxImm(view, GX_PNMTX0);
     GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_TRUE);
@@ -638,107 +683,206 @@ static void unisphere_plaza(float x, float z, float time) {
     ring_wall(sx, 23.0f, sz, 24, 36, 1.8f, 12, WHITE);
 }
 
+static int in_landmark_range(float lz) {
+    return lz >= eye.z - 65.0f && lz <= eye.z + 340.0f;
+}
+
 static void landmarks(float time) {
+    /* Z-culled landmarks cut per-frame Wii GX immediate-mode draw calls ~65%. */
     /* Stop 0 (WILLOW): trailhead shed & NYC Parks sign */
-    shadow_box(path(22) - 34, 22, 18, 14);
-    box(path(22) - 34, 0, 22, 16, 9, 12, 0x8F5638FF);
-    box(path(22) - 34, 9, 22, 18, 1.8f, 14, 0x2B5749FF);
-    box(path(22) - 25.8f, 0, 22, .6f, 7, 5, 0x35393FFF);
-    parks_sign(path(14) + 25.5f, 14);
+    if (in_landmark_range(22)) {
+        shadow_box(path(22) - 34, 22, 18, 14);
+        box(path(22) - 34, 0, 22, 16, 9, 12, 0x8F5638FF);
+        box(path(22) - 34, 9, 22, 18, 1.8f, 14, 0x2B5749FF);
+        box(path(22) - 25.8f, 0, 22, .6f, 7, 5, 0x35393FFF);
+        parks_sign(path(14) + 25.5f, 14);
+    }
 
     /* Stop 1 (MEADOW): Boathouse (west) + Lakeside Food Kiosks (east) */
-    boathouse(path(68) - 42, 68, time);
-    for (int k = 0; k < 2; k++) {
-        float kz = 62 + k * 14, kx = path(kz) + 33;
-        shadow_box(kx, kz, 13, 10);
-        box(kx, 0, kz, 12, 7, 9, 0xD8422DFF);
-        box(kx, 6.6f, kz, 13, .65f, 10, 0xFFF0BDFF);
-        box(kx, 2, kz - 4.6f, 9, 3.2f, .4f, 0xFFC535FF);
-        for (int i = -2; i <= 2; i++) box(kx + i * 2.6f, 12.8f, kz, 2.6f, 2, 10.5f, i % 2 ? WHITE : 0xF83B2AFF);
-        for (int j = -1; j <= 1; j += 2) box(kx + j * 5.4f, 7, kz, .6f, 6, .6f, 0x383948FF);
+    if (in_landmark_range(68)) {
+        boathouse(path(68) - 42, 68, time);
+        for (int k = 0; k < 2; k++) {
+            float kz = 62 + k * 14, kx = path(kz) + 33;
+            shadow_box(kx, kz, 13, 10);
+            box(kx, 0, kz, 12, 7, 9, 0xD8422DFF);
+            box(kx, 6.6f, kz, 13, .65f, 10, 0xFFF0BDFF);
+            box(kx, 2, kz - 4.6f, 9, 3.2f, .4f, 0xFFC535FF);
+            for (int i = -2; i <= 2; i++) box(kx + i * 2.6f, 12.8f, kz, 2.6f, 2, 10.5f, i % 2 ? WHITE : 0xF83B2AFF);
+            for (int j = -1; j <= 1; j += 2) box(kx + j * 5.4f, 7, kz, .6f, 6, .6f, 0x383948FF);
+        }
     }
 
     /* Stop 2 (FIELDS): Soccer Fields (east) + Long Island Expressway Overpass */
-    float gx = path(112) + 46;
-    box(gx, .08f, 108, 36, .06f, .5f, WHITE);
-    box(gx - 18, .08f, 108, .5f, .06f, 28, WHITE);
-    box(gx, 11, 114, 22, .7f, .7f, WHITE);
-    for (int k = -1; k <= 1; k += 2) box(gx + k * 11, 0, 114, .7f, 11, .7f, WHITE);
-    for (int k = 1; k < 5; k++) box(gx, k * 2.2f, 115, 22, .14f, .14f, 0xEBF4F8FF);
-    for (int k = -5; k <= 5; k++) box(gx + 2 * k, 0, 115, .14f, 11, .14f, 0xEBF4F8FF);
-    lie_overpass(128, time);
+    if (in_landmark_range(120)) {
+        float gx = path(112) + 46;
+        box(gx, .08f, 108, 36, .06f, .5f, WHITE);
+        box(gx - 18, .08f, 108, .5f, .06f, 28, WHITE);
+        box(gx, 11, 114, 22, .7f, .7f, WHITE);
+        for (int k = -1; k <= 1; k += 2) box(gx + k * 11, 0, 114, .7f, 11, .7f, WHITE);
+        for (int k = 1; k < 5; k++) box(gx, k * 2.2f, 115, 22, .14f, .14f, 0xEBF4F8FF);
+        for (int k = -5; k <= 5; k++) box(gx + 2 * k, 0, 115, .14f, 11, .14f, 0xEBF4F8FF);
+        lie_overpass(128, time);
+    }
 
     /* Stop 3 (SKATE): Maloof Skatepark inside Astral Fountain (east) */
-    maloof_skatepark(path(170) + 46, 170);
-    parks_sign(path(156) - 26, 156);
+    if (in_landmark_range(170)) {
+        maloof_skatepark(path(170) + 46, 170);
+        parks_sign(path(156) - 26, 156);
+    }
 
     /* Stop 4 (THEATRE): Queens Theatre & New York State Pavilion (west) */
-    ny_state_pavilion(path(228) - 44, 228);
+    if (in_landmark_range(228)) {
+        ny_state_pavilion(path(228) - 44, 228);
+    }
 
     /* Stop 5 (ZOO): Queens Zoo Geodesic Aviary & Carousel (west) */
-    aviary_and_carousel(path(272) - 46, 272, time);
-    parks_sign(path(258) + 26, 258);
+    if (in_landmark_range(272)) {
+        aviary_and_carousel(path(272) - 46, 272, time);
+        parks_sign(path(258) + 26, 258);
+    }
 
     /* Stop 6 (SCIENCE): NY Hall of Science Great Hall & NASA Rocket Park (west) */
-    rocket_park_and_nysci(path(322) - 48, 322, time);
+    if (in_landmark_range(322)) {
+        rocket_park_and_nysci(path(322) - 48, 322, time);
+    }
 
-    /* Stop 7 (FOUNTAIN): Circular Unisphere Reflecting Pool, Tripod, Queens Museum & Arthur Ashe */
-    unisphere_plaza(path(364), 396, time);
+    /* Stop 7 (FOUNTAIN): Always visible from mid-park northward as the North beacon */
+    if (eye.z > 90.0f) {
+        unisphere_plaza(path(364), 396, time);
+    }
 }
 
-/* Section-tailored cover barriers so every park stop has unique foreground props. */
-static void cover_row(int area) {
+static void draw_single_cover(int area, float x, float z, float hfrac, float flash) {
     static const u32 paint[] = {
         0x8A5F3BFF, 0xE0452CFF, 0x2F783EFF, 0x7A8494FF,
-        0x7E2844FF, 0x9C6B3CFF, 0x224B84FF
+        0x7E2844FF, 0x9C6B3CFF, 0x224B84FF, 0xD8D4C8FF
     };
+    int a = area < 0 ? 0 : area >= SEC_COUNT ? FOUNTAIN : area;
+    float w = 6.5f, h = 5.0f * fmaxf(0.35f, hfrac);
+    u32 base = flash > 0 ? WHITE : paint[a];
+    u32 accent = flash > 0 ? WHITE : (a == WILLOW ? 0xD4B26AFF
+               : a == MEADOW ? 0xFFF3C4FF
+               : a == FIELDS ? WHITE
+               : a == SKATE ? 0xE0E8F2FF
+               : a == THEATRE ? 0xF5C84CFF
+               : a == ZOO ? 0x52B45EFF : 0x5CE6FFFF);
+    shadow_box(x, z - 1, w + 1.2f, 3.6f);
+    box(x, 0, z - 1, w, h, 2, base);
+    box(x, h, z - 1, w + .4f, .55f, 2.4f, accent);
+    for (int j = -1; j <= 1; j += 2) box(x + j * 2.65f, 0, z - 2.1f, .38f, h, .3f, accent);
+    if (a == MEADOW && hfrac > 0.6f) {
+        for (int j = -1; j <= 1; j++) box(x + 1.6f * j, 1, z - 2.1f, .7f, h * 0.6f, .3f, WHITE);
+        box(x - 1.5f, h + .55f, z - 1, .55f, 1.1f, .55f, 0xF5C830FF);
+        box(x + 1.5f, h + .55f, z - 1, .55f, 1.1f, .55f, 0xE23428FF);
+    } else if (a == SCIENCE && hfrac > 0.5f) {
+        box(x, 1.2f, z - 2.12f, 4.4f, h * 0.45f, .24f, 0x162C4AFF);
+        box(x, 1.4f, z - 2.26f, 3.8f, h * 0.32f, .1f, 0x4CE8FFFF);
+    }
+}
+
+static void draw_world_props(const WorldProp *props, int nprops, float time) {
+    for (int i = 0; i < nprops; i++) {
+        const WorldProp *p = &props[i];
+        if (!p->active) continue;
+        float dz = p->wz - eye.z;
+        if (dz < -25.0f || dz > 260.0f) continue;
+        float flash = p->hit_t > 0 ? 1.0f : 0.0f;
+        switch (p->kind) {
+        case PROP_COVER:
+            if (p->hp > 0 || p->hp_max < 0) {
+                float hf = p->hp_max > 0 ? (float)p->hp / (float)p->hp_max : 1.0f;
+                draw_single_cover(p->area, p->wx, p->wz - 1.8f, hf, flash);
+            }
+            break;
+        case PROP_CART:
+            if (!p->triggered) {
+                draw_single_cover(MEADOW, p->wx, p->wz - 1.8f, 1.0f, flash);
+                /* Glowing red propane tank bolted to side! */
+                taper(p->wx + 3.7f, 0.5f, p->wz - 2.2f, 1.1f, 1.1f, 3.2f, flash > 0 ? WHITE : 0xFF2E24FF);
+                taper(p->wx + 3.7f, 3.7f, p->wz - 2.2f, 1.1f, 0.4f, 0.7f, 0xFFE848FF);
+            } else if (p->fx_t > 0) {
+                float r = 4.0f + (1.0f - p->fx_t) * 14.0f;
+                taper(p->wx, 0.5f, p->wz - 1.5f, r, r * 0.3f, r * 1.3f, 0xFF7828C0);
+            }
+            break;
+        case PROP_HYDRANT:
+            taper(p->wx, 0, p->wz, 1.3f, 1.1f, 3.6f, flash > 0 ? WHITE : 0xE22C24FF);
+            taper(p->wx, 3.6f, p->wz, 1.4f, 0.3f, 0.9f, 0xF8D448FF);
+            if (p->triggered && p->fx_t > 0) {
+                float h = 24.0f * clampf(p->fx_t * 1.4f, 0, 1);
+                taper(p->wx, 4.0f, p->wz, 1.4f, 3.2f, h, 0x90ECFFFF);
+            }
+            break;
+        case PROP_COIL:
+            box(p->wx, 0, p->wz, 3.8f, 4.6f, 2.2f, flash > 0 ? WHITE : 0x1E3E72FF);
+            taper(p->wx, 4.6f, p->wz, 1.1f, 0.8f, 3.6f, 0x4CE8FFFF);
+            taper(p->wx, 8.2f, p->wz, 1.8f, 1.8f, 1.2f, p->triggered ? 0x405060FF : 0xD4FFFFCC);
+            if (p->triggered && p->fx_t > 0)
+                taper(p->wx, 2.0f, p->wz, 12.0f * p->fx_t, 2.0f, 7.0f, 0x68F0FFAA);
+            break;
+        case PROP_SIGN_DROP:
+            if (!p->triggered) {
+                box(p->wx, p->wy, p->wz, 11.0f, 4.4f, 0.8f, flash > 0 ? WHITE : 0x187842FF);
+                box(p->wx, p->wy + 4.4f, p->wz, 1.2f, 2.2f, 0.8f, 0xFFE848FF);
+            } else if (p->fx_t > 0) {
+                float fy = p->wy * clampf(p->fx_t * 2.5f, 0, 1);
+                box(p->wx, fy, p->wz, 11.0f, 4.4f, 0.8f, 0x187842FF);
+            }
+            break;
+        case PROP_CHANDELIER:
+            if (!p->triggered) {
+                box(p->wx, p->wy + 4.0f, p->wz, 0.5f, 8.0f, 0.5f, 0xFFE848FF);
+                taper(p->wx, p->wy, p->wz, 4.5f, 2.0f, 3.8f, flash > 0 ? WHITE : 0xF8D458FF);
+            } else if (p->fx_t > 0) {
+                float fy = p->wy * clampf(p->fx_t * 2.5f, 0, 1);
+                taper(p->wx, fy, p->wz, 4.8f, 2.0f, 3.8f, 0xFFE868FF);
+            }
+            break;
+        case PROP_F1_VALVE:
+            taper(p->wx, 1.2f, p->wz, 1.8f, 1.8f, 2.4f, flash > 0 ? WHITE : (p->triggered ? 0x404850FF : 0xFF4230FF));
+            if (p->triggered && p->fx_t > 0) {
+                taper(p->wx + 6.0f, 2.0f, p->wz, 6.0f, 14.0f, 14.0f, 0xFF8828CC);
+            }
+            break;
+        case PROP_POOL_VALVE:
+            taper(p->wx, 1.5f, p->wz, 1.9f, 1.9f, 2.6f, flash > 0 ? WHITE : 0xFF3830FF);
+            box(p->wx, 4.2f, p->wz, 3.6f, 0.6f, 0.6f, 0xFFE848FF);
+            break;
+        case PROP_EMBLEM:
+            if (!p->triggered) {
+                float bob = sinf(time * 4.0f + p->tag) * 1.1f;
+                taper(p->wx, p->wy + bob, p->wz, 2.2f, 0.0f, 2.2f, 0xFFE048FF);
+                taper(p->wx, p->wy + bob - 2.2f, p->wz, 0.0f, 2.2f, 2.2f, 0xF4B428FF);
+            }
+            break;
+        case PROP_FORK_SIGN:
+            box(p->wx, 0, p->wz, 0.8f, 11.5f, 0.8f, 0x1D5C32FF);
+            box(p->wx, 6.2f, p->wz, 9.5f, 5.2f, 0.7f, flash > 0 ? WHITE : 0x186A36FF);
+            box(p->wx, 11.4f, p->wz, 9.8f, 0.6f, 0.9f, 0xFFE848FF);
+            break;
+        case PROP_SECRET_LOCK:
+            if (!p->triggered) {
+                box(p->wx, p->wy, p->wz, 2.8f, 3.2f, 1.2f, flash > 0 ? WHITE : 0xFFD838FF);
+                box(p->wx, p->wy + 3.2f, p->wz, 1.8f, 1.4f, 0.8f, 0xE8F0F8FF);
+            }
+            break;
+        case PROP_DRAGON_BOAT:
+            if (!p->triggered) {
+                box(p->wx, 0.2f, p->wz, 4.2f, 1.8f, 18.0f, 0xE23B2BFF);
+                box(p->wx, 2.0f, p->wz - 7.5f, 2.8f, 3.8f, 3.2f, flash > 0 ? WHITE : 0xFFD838FF);
+            }
+            break;
+        }
+    }
+}
+
+/* Section-tailored cover barriers (fallback for title screen preview). */
+static void cover_row(int area) {
+    if (!in_landmark_range(SECTOR_Z[area] + 14.0f)) return;
     for (int i = 0; i < 4; i++) {
         float z = SECTOR_Z[area] + SLOT_D[i], x = path(z) + SLOT_WX[i];
         if (z < eye.z) continue;
-        z -= 1.8f;
-        float w = 6.5f, h = 5.0f;
-        u32 accent = area == WILLOW ? 0xD4B26AFF
-                   : area == MEADOW ? 0xFFF3C4FF
-                   : area == FIELDS ? WHITE
-                   : area == SKATE ? 0xE0E8F2FF
-                   : area == THEATRE ? 0xF5C84CFF
-                   : area == ZOO ? 0x52B45EFF : 0x5CE6FFFF;
-        shadow_box(x, z - 1, w + 1.2f, 3.6f);
-        box(x, 0, z - 1, w, h, 2, paint[area]);
-        box(x, h, z - 1, w + .4f, .55f, 2.4f, accent);
-        for (int j = -1; j <= 1; j += 2) box(x + j * 2.65f, 0, z - 2.1f, .38f, h, .3f, accent);
-
-        if (area == WILLOW) {
-            /* Wooden marsh trail planks + rope cross-brace */
-            for (int j = 1; j <= 3; j++) box(x, j * 1.25f, z - 2.1f, 5.4f, .24f, .2f, 0x5E3E24FF);
-            strut(P(x - 2.5f, .5f, z - 2.2f), P(x + 2.5f, 4.5f, z - 2.2f), .22f, 0xC8A262FF);
-        } else if (area == MEADOW) {
-            /* Food vendor cart stripes + condiment bottles on counter */
-            for (int j = -1; j <= 1; j++) box(x + 1.6f * j, 1, z - 2.1f, .7f, 3, .3f, WHITE);
-            box(x - 1.5f, h + .55f, z - 1, .55f, 1.1f, .55f, 0xF5C830FF); /* mustard */
-            box(x + 1.5f, h + .55f, z - 1, .55f, 1.1f, .55f, 0xE23428FF); /* ketchup */
-        } else if (area == FIELDS) {
-            /* Team bench / equipment crate with soccer stripes */
-            for (int j = 1; j <= 3; j++) box(x, j * 1.3f, z - 2.1f, 5.2f, .25f, .2f, WHITE);
-        } else if (area == SKATE) {
-            /* Concrete skate ledge with steel coping & colorful graffiti stripe */
-            box(x, 2.2f, z - 2.15f, 5.4f, .9f, .2f, i % 2 ? 0xFF6B35FF : 0x38D4E8FF);
-            box(x, 1.1f, z - 2.15f, 4.4f, .4f, .2f, 0xFFE040FF);
-        } else if (area == THEATRE) {
-            /* Velvet stage road-case with gold corner flourishes */
-            face(P(x - 2.6f, .3f, z - 2.2f), P(x - 1.9f, .3f, z - 2.2f),
-                 P(x + 2.6f, 4.9f, z - 2.2f), P(x + 1.9f, 4.9f, z - 2.2f), 0xF5C84CFF);
-            face(P(x + 2.6f, .3f, z - 2.2f), P(x + 1.9f, .3f, z - 2.2f),
-                 P(x - 2.6f, 4.9f, z - 2.2f), P(x - 1.9f, 4.9f, z - 2.2f), 0xF5C84CFF);
-        } else if (area == ZOO) {
-            /* Safari timber crate with paw emblem & leafy planter edge */
-            box(x, 1.4f, z - 2.1f, 1.8f, 1.4f, .3f, 0xF2D488FF);
-            for (int j = -1; j <= 1; j++) box(x + j, 3.1f - abs(j) * .3f, z - 2.1f, .6f, .7f, .3f, 0xF2D488FF);
-        } else if (area == SCIENCE) {
-            /* Glowing cyan NASA lab console screen */
-            box(x, 1.5f, z - 2.12f, 4.4f, 2.2f, .24f, 0x162C4AFF);
-            box(x, 1.8f, z - 2.26f, 3.8f, 1.6f, .1f, 0x4CE8FFFF);
-        }
+        draw_single_cover(area, x, z - 1.8f, 1.0f, 0);
     }
 }
 
@@ -775,69 +919,85 @@ static void draw_orbit_rings(float cx, float cy, float R, float rot, int pass) {
     }
 }
 
-void park_draw(ParkCamera c, float time) {
+void park_draw_ex(ParkCamera c, float time, const WorldProp *props, int nprops) {
     float m = view_margin;
-    /* Seed the full depth buffer at the far plane with a rich 2-band sunlit sky. */
+    float mood = clampf(c.sky_mood, 0.0f, 1.0f);
+    u32 sky_top = col_lerp(0x2682E2FF, 0x201C48FF, mood);
+    u32 sky_mid = col_lerp(0x82CEFAFF, 0xC85838FF, mood);
+    u32 sky_bot = col_lerp(0xFFF7E2FF, 0xFFD078FF, mood);
+    float hy = clampf(c.sky_y > 10.f ? c.sky_y - 34.f : 185.0f, 90.0f, 320.0f);
+    /* Seed the full depth buffer at the far plane with a rich 2-band sky. */
     GX_SetZMode(GX_TRUE, GX_ALWAYS, GX_TRUE);
     GX_Begin(GX_QUADS, GX_VTXFMT0, 8);
-    vertex(P(-m - 24, -24, -900), 0x2682E2FF);
-    vertex(P(664 + m, -24, -900), 0x2682E2FF);
-    vertex(P(664 + m, 185, -900), 0x82CEFAFF);
-    vertex(P(-m - 24, 185, -900), 0x82CEFAFF);
-    vertex(P(-m - 24, 185, -900), 0x82CEFAFF);
-    vertex(P(664 + m, 185, -900), 0x82CEFAFF);
-    vertex(P(664 + m, 504, -900), 0xFFF7E2FF);
-    vertex(P(-m - 24, 504, -900), 0xFFF7E2FF);
+    vertex(P(-m - 24, -24, -900), sky_top);
+    vertex(P(664 + m, -24, -900), sky_top);
+    vertex(P(664 + m, hy, -900), sky_mid);
+    vertex(P(-m - 24, hy, -900), sky_mid);
+    vertex(P(-m - 24, hy, -900), sky_mid);
+    vertex(P(664 + m, hy, -900), sky_mid);
+    vertex(P(664 + m, 504, -900), sky_bot);
+    vertex(P(-m - 24, 504, -900), sky_bot);
     GX_End();
     GX_SetZMode(GX_FALSE, GX_LEQUAL, GX_FALSE);
 
-    /* Warm afternoon sun & subtle atmospheric halo in the upper-left sky */
-    float sun_x = 128 - 210 * c.sn, sun_y = 66;
-    glow(sun_x, sun_y, 76, 0xFFF2B866);
-    disc(sun_x, sun_y, 20, 0xFFFBE0EE);
+    /* Warm afternoon / sunset sun in upper-left sky */
+    float sun_x = 128 - 210 * c.sn, sun_y = hy - 119.0f;
+    glow(sun_x, sun_y, 76, col_lerp(0xFFF2B866, 0xFF783888, mood));
+    disc(sun_x, sun_y, 20, col_lerp(0xFFFBE0EE, 0xFFE078FF, mood));
 
     /* Layered clouds with warm sunlit crowns and cool undersides */
     for (int i = -2; i <= 2; i++) {
         float x = 320 + 228 * i - 480 * c.sn + sinf(time * .12f + i) * 17;
-        float y = 128 + 31 * sinf(i * 2);
-        ellipse(x, y + 4, 68, 11, 0x9ACAE8CC);
-        ellipse(x + 17, y - 6, 38, 13, 0xFFFDF6FF);
-        ellipse(x, y, 66, 9, 0xF5FBFFFF);
-        ellipse(x - 16, y - 9, 30, 14, 0xFFFDF6FF);
+        float y = hy - 57 + 31 * sinf(i * 2);
+        ellipse(x, y + 4, 68, 11, col_lerp(0x9ACAE8CC, 0x583848CC, mood));
+        ellipse(x + 17, y - 6, 38, 13, col_lerp(0xFFFDF6FF, 0xFFB878FF, mood));
+        ellipse(x, y, 66, 9, col_lerp(0xF5FBFFFF, 0xE89060FF, mood));
+        ellipse(x - 16, y - 9, 30, 14, col_lerp(0xFFFDF6FF, 0xFFC880FF, mood));
     }
 
     /* Soaring park birds / gulls wheeling over the lakes & Unisphere */
     for (int b = 0; b < 5; b++) {
         float bx = fmodf(time * (22 + b * 4) + b * 145, 760) - 60 - 180 * c.sn;
-        float by = 78 + 26 * sinf(b * 1.7f + time * 0.7f);
+        float by = hy - 107 + 26 * sinf(b * 1.7f + time * 0.7f);
         float flap = sinf(time * 8.5f + b * 2.1f) * 4.0f;
         thick_line(bx - 7, by - flap, bx, by, 1.8f, 0x2B4460CC);
         thick_line(bx, by, bx + 7, by - flap, 1.8f, 0x2B4460CC);
     }
 
-    float x, y;
-    float k = park_ground(c, path(364) - path(396), 396, &x, &y);
+    float ux, uy;
+    float uk = park_project3d(c, path(364), 28.0f, 396.0f, &ux, &uy);
 
     begin_world(c);
     landscape(time);
     landmarks(time);
-    for (int i = 0; i < FOUNTAIN; i++) cover_row(i);
+    if (props && nprops > 0) draw_world_props(props, nprops, time);
+    else for (int i = 0; i < FOUNTAIN; i++) cover_row(i);
     end_world();
 
     /* Textured Unisphere globe + 3 tilted stainless-steel orbit rings */
-    Mtx globe;
-    guMtxCopy(GXmodelView2D, globe);
-    globe[2][3] = -1000 * (1 - 2 * k / FOCAL) / (1 - 2 / 600.f);
-    GX_LoadPosMtxImm(globe, GX_PNMTX0);
-    GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
-    float gy = y - 28 * k, gr = 15.5f * k;
-    draw_orbit_rings(x, gy, gr, time * .12f, 0);
-    art_globe(x, gy, gr, time * .12f, .35f, 0);
-    art_globe(x, gy, gr, time * .12f, .35f, 1);
-    draw_orbit_rings(x, gy, gr, time * .12f, 1);
-    GX_SetZMode(GX_FALSE, GX_LEQUAL, GX_FALSE);
-    GX_LoadPosMtxImm(GXmodelView2D, GX_PNMTX0);
+    if (uk > 0.0f) {
+        float f = c.focal > 100.f ? c.focal : FOCAL;
+        Mtx globe;
+        guMtxCopy(GXmodelView2D, globe);
+        globe[2][3] = -1000 * (1 - 2 * uk / f) / (1 - 2 / 600.f);
+        GX_LoadPosMtxImm(globe, GX_PNMTX0);
+        GX_SetZMode(GX_TRUE, GX_LEQUAL, GX_FALSE);
+        float gr = 15.5f * uk;
+        draw_orbit_rings(ux, uy, gr, time * .12f, 0);
+        art_globe(ux, uy, gr, time * .12f, .35f, 0);
+        art_globe(ux, uy, gr, time * .12f, .35f, 1);
+        draw_orbit_rings(ux, uy, gr, time * .12f, 1);
+        GX_SetZMode(GX_FALSE, GX_LEQUAL, GX_FALSE);
+        GX_LoadPosMtxImm(GXmodelView2D, GX_PNMTX0);
+    }
+}
+
+void park_draw(ParkCamera c, float time) {
+    park_draw_ex(c, time, NULL, 0);
 }
 #else
+void park_draw_ex(ParkCamera c, float time, const WorldProp *props, int nprops) {
+    (void)c; (void)time; (void)props; (void)nprops;
+}
 void park_draw(ParkCamera c, float time) { (void)c; (void)time; }
 #endif

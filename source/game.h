@@ -50,8 +50,9 @@ typedef struct BossDef {
     void (*draw_proj)(Game *g, const Proj *p);
 } BossDef;
 
-/* Side targets take the shot's power without the mega laser's boss bonus. */
-enum { HIT_NONE = 0, HIT_WEAK = 1, HIT_ARMOR = 2, HIT_SIDE_TARGET = 3 };
+/* Side targets take the shot's power without the mega laser's boss bonus.
+ * HIT_FLOOR_WEAK gives gold crit crosshair feedback without bypassing boss HP floors. */
+enum { HIT_NONE = 0, HIT_WEAK = 1, HIT_ARMOR = 2, HIT_SIDE_TARGET = 3, HIT_FLOOR_WEAK = 4, HIT_MEGA = 5 };
 
 extern const BossDef *const BOSS_TABLE[];
 extern const int BOSS_COUNT;
@@ -68,10 +69,10 @@ enum { DIFF_NORMAL = 0, DIFF_FAMILY = 1, DIFF_ARCADE = 2 };
 typedef enum { W_DUAL, W_RIFLE, W_SHOTGUN, W_GRENADE, W_PLASMA, W_MINIGUN, W_MEGA, W_COUNT } Weapon;
 typedef struct {
     Weapon selected, fired;
-    int rounds[W_COUNT], hand;
+    int rounds[W_COUNT], gold_mag[W_COUNT], hand, reload_fumbled, drum_step;
     float reload[W_COUNT], heat, spin, switch_t, plasma, recoil;
     float aim_x, aim_y, grenade_t, grenade_x, grenade_y, blast;
-    int overheated;
+    int overheated, fired_gold;
     struct { float age,offset; int side; } shells[5];
     int shell;
 } Arsenal;
@@ -84,7 +85,7 @@ typedef struct {
     int ir_valid;
     int ir_had_pos;      /* for velocity-adaptive IR jitter smoothing */
     float fire_cd, hit_marker;
-    int hit_kind;        /* HIT_WEAK / HIT_SIDE_TARGET / HIT_ARMOR / 4=mega */
+    int hit_kind;        /* HIT_WEAK / HIT_SIDE_TARGET / HIT_ARMOR / HIT_MEGA */
     float weapon_tag_t;  /* brief weapon-name tag near crosshair after switching */
     Arsenal guns;
     float charge;        /* 0..1 while holding B */
@@ -95,9 +96,16 @@ typedef struct {
     float join_t;          /* seconds since joining (title-slot pop) */
     float flash;         /* muzzle flash timer */
     float rumble_t;
+    u16 rumble_mask;     /* 60Hz PWM patterned rumble bitmask */
+    float rumble_step;
+    int ducking;         /* personal Time Crisis cover (dodges player-targeted shots) */
+    float offscreen_t;   /* seconds pointed off-screen (arcade off-screen reload) */
+    float shake_cd;      /* debounce for Wii Remote wrist-flick reload */
     int damage;          /* damage dealt this fight */
     int shots, hits;
     int saves;           /* projectiles shot down */
+    int score, rush_score;
+    int headshots, disarms, rescues, props_broken;
     int rush_damage, rush_shots, rush_hits, rush_saves; /* cumulative BOSS RUSH totals */
     int streak;          /* consecutive hits/saves without missing */
     float streak_t;      /* time left to show/keep streak alive */
@@ -117,6 +125,7 @@ struct Proj {
     float spin;
     u32 splat;              /* color of the splat when it lands (0 = ink) */
     int kind;               /* 0 = default blob; >0 = boss-drawn (BossDef.draw_proj) */
+    int target_pl;          /* -1 = global; 0..3 = aimed at specific player (Buddy Save / Duck) */
 };
 
 enum { PK_DISC = 0, PK_STREAK, PK_DROP, PK_STAR };  /* particle looks */
@@ -178,6 +187,12 @@ struct Game {
     int heal_amount;
     float heal_flash;      /* BOSS RUSH heal-up between bosses */
     int mega_phase_mask;   /* bits: 1 = +mega at 60% HP paid, 2 = +mega at 25% paid */
+    int score, rush_score; /* arcade score (scaled by team chain) */
+    int chain;             /* decaying team combo chain */
+    float chain_t;
+    float overdrive;       /* 0..100 shared team overdrive gauge */
+    float overdrive_t;     /* >0 during 6s Team Overdrive surge */
+    int emblems_mask;      /* Corona Park hidden Golden Unisphere emblems collected */
 
     Proj proj[MAX_PROJ];
     Particle parts[MAX_PARTS];
@@ -214,12 +229,16 @@ void game_spray(Game *g, float x, float y, int n, u32 color, float speed, float 
  * it, so no attack gets shorter; capped, and at most one freeze per 0.3 s. */
 void game_hitstop(Game *g, float secs);
 void game_rumble(Game *g, int player, float secs);   /* player < 0: everyone */
+void game_rumble_pattern(Game *g, int player, u16 mask);
+void game_add_score(Game *g, int player, int pts, float x, float y, const char *tag);
+void game_add_overdrive(Game *g, float amount);
+void game_buddy_save(Game *g, int saver, int saved, float x, float y);
 /* nearest joined crosshair to a point (for eyes that track players) */
 int game_nearest_player(Game *g, float x, float y, float *px, float *py);
 
 
 /* Core-only (used by main.c) */
-void game_shotgun(Game *g,int player,float x,float y);
+void game_shotgun(Game *g,int player,float x,float y,int gold);
 void game_resolve_shot(Game *g, int player, float x, float y, float r, int power);
 void game_update_systems(Game *g, float dt);
 void game_clear_systems(Game *g);

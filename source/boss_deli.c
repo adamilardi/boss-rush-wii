@@ -1224,7 +1224,7 @@ static void deli_update(Game *g, float dt) {
         break;
 
     case DL_BREAK_IN:
-        if (D.act_t >= 1.4f) {
+        if (D.act_t >= 0.9f) {
             setup_wave(g, 1, 0);
             set_act(g, DL_DELI_FIGHT);
             game_banner(g, "RESCUE THE BAGEL OWNERS!", 1.8f);
@@ -1266,7 +1266,7 @@ static void deli_update(Game *g, float dt) {
         break;
 
     case DL_EAT_BAGEL:
-        if (D.act_t >= 3.4f) {
+        if (D.act_t >= 2.4f) {
             set_act(g, DL_SHIP_ARRIVE);
             sound_play(SFX_ROAR);
             game_shake(g, 9);
@@ -1275,7 +1275,7 @@ static void deli_update(Game *g, float dt) {
         break;
 
     case DL_SHIP_ARRIVE:
-        if (D.act_t >= 2.8f) start_mothership(g);
+        if (D.act_t >= 2.1f) start_mothership(g);
         break;
 
     case DL_MOTHERSHIP:
@@ -1296,11 +1296,11 @@ static void deli_update(Game *g, float dt) {
         break;
 
     case DL_FINALE_EAT:
-        if (D.act_t >= 2.3f && D.act_t - dt < 2.3f) {
+        if (D.act_t >= 1.6f && D.act_t - dt < 1.6f) {
             game_banner(g, "TILL WE MEET AGAIN, ALIENS!", 2.4f);
             sound_play(SFX_JOIN);
         }
-        if (D.act_t >= 4.6f) {
+        if (D.act_t >= 3.2f) {
             /* Deal the final 1 HP to enter ST_DEFEAT -> ST_WIN! */
             game_damage_boss(g, -1, g->boss_hp, CX, 240);
         }
@@ -1382,7 +1382,12 @@ static void draw_mothership_body(Game *g) {
         } else {
             disc(tx, ty, 19, 0x48586EFF);
             disc(tx, ty + 4, 11, 0x58FF78FF);
-            ring(tx, ty, 22, 0xFFA038E0, 2);
+            if (D.mstate == MS_CRUISE && D.m_atk <= 0.6f) {
+                float tu = clampf(1.0f - D.m_atk / 0.6f, 0, 1);
+                ring(tx, ty, lerpf(34, 18, tu), tu > 0.7f ? 0xFF3830FF : 0xFFE848FF, 3);
+            } else {
+                ring(tx, ty, 22, 0xFFA038E0, 2);
+            }
             int max_thp = 12 + 4 * (nplayers(g) - 1);
             if (D.turret_hp[i] < max_thp)
                 bar(tx - 18, ty + 24, 36, 5, D.turret_hp[i] / (float)max_thp, 0xFFA038FF, 0x201818FF);
@@ -1404,6 +1409,8 @@ static void draw_mothership_body(Game *g) {
         glow(x, y + 26, 54 + 42 * u, 0x60FF98A0);
         disc(x, y + 26, core_r, col_lerp(0x48FF80FF, WHITE, u));
         ring(x, y + 26, core_r + 8, 0xFF4038FF, 4);
+        /* Closing Virtua Cop danger ring synced to super-laser charge */
+        ring(x, y + 26, lerpf(core_r + 48, core_r + 4, u), u > 0.75f ? 0xFF3030FF : 0xFFE848FF, 3);
         /* Vertical targeting shimmer down to Forest Hills */
         rect(x - 6, y + 48, 12, 430 - (y + 48), col_alpha(0x60FF90FF, 0.20f + 0.35f * u));
         /* STOP THE LASER meter */
@@ -1546,8 +1553,12 @@ static void deli_draw_boss(Game *g) {
         float r = 74.0f * D.bscale;
         ellipse(D.bx, 356, r * 0.85f, 14, 0x1E362070);
         draw_bagel_art(D.bx, D.by, r, D.bagel_type, 1, sinf(D.time * 2.4f) * 0.35f, D.b_hurt);
-        /* Glowing weak-point ring in the bagel hole */
+        /* Glowing weak-point ring in the bagel hole + pre-attack volley telegraph */
         ring(D.bx, D.by, r * 0.36f, 0xFFE848EC, 3);
+        if (D.bstate == BG_FLOAT && D.b_atk <= 0.55f) {
+            float au = clampf(1.0f - D.b_atk / 0.55f, 0, 1);
+            ring(D.bx, D.by, r + 14 * (1 - au), au > 0.7f ? 0xFF4030FF : 0xFFE848FF, 3);
+        }
         if (D.bstate == BG_WINDUP) {
             float prog = clampf(D.bt / 2.2f, 0, 1);
             arc_ring(D.bx, D.by, r + 10, prog, 0xFF3830FF, 4);
@@ -1628,19 +1639,35 @@ static void deli_draw_front(Game *g) {
     }
 
     if (D.act == DL_EAT_BAGEL) {
-        draw_caption_box(g, "BAGEL SAVED! (+25 TEAM HP)",
-                         "YUM! EVERYONE EATS THE DELICIOUS BAGEL!", 1.0f);
+        char hdr[40];
+        if (g->heal_amount > 0) snprintf(hdr, sizeof hdr, "BAGEL SAVED! (+%d TEAM HP)", g->heal_amount);
+        else strcpy(hdr, "BAGEL SAVED! (FULL HP!)");
+        draw_caption_box(g, hdr, "YUM! EVERYONE EATS THE DELICIOUS BAGEL!", 1.0f);
+        if (g->state == ST_FIGHT) {
+            float pad = g->safe_area ? 12.0f : 0.0f;
+            float sx = 522.0f - pad, sy = 62.0f + pad;
+            rect(sx, sy, 98, 26, 0x000000A8);
+            rect_outline(sx, sy, 98, 26, 0xFFE040FF, 2);
+            text_c(sx + 49, sy + 5, 0.42f, 0xFFE040FF, "SKIP >>");
+        }
         return;
     }
 
     if (D.act == DL_SHIP_ARRIVE) {
         draw_caption_box(g, "WAIT A SECOND... LOOK UP!",
                          "THE ALIEN MOTHERSHIP IS IN THE SKY!", 1.0f);
+        if (g->state == ST_FIGHT) {
+            float pad = g->safe_area ? 12.0f : 0.0f;
+            float sx = 522.0f - pad, sy = 62.0f + pad;
+            rect(sx, sy, 98, 26, 0x000000A8);
+            rect_outline(sx, sy, 98, 26, 0xFFE040FF, 2);
+            text_c(sx + 49, sy + 5, 0.42f, 0xFFE040FF, "SKIP >>");
+        }
         return;
     }
 
     if (D.act == DL_FINALE_EAT || g->state == ST_DEFEAT) {
-        if (D.act == DL_FINALE_EAT && D.act_t < 2.3f) {
+        if (D.act == DL_FINALE_EAT && D.act_t < 1.6f) {
             draw_caption_box(g, "FOREST HILLS IS SAVED!",
                              "EVERYONE EATS BAGELS AGAIN!", 1.0f);
         } else {
@@ -1667,21 +1694,30 @@ static void deli_draw_front(Game *g) {
  * -------------------------------------------------------------------------- */
 
 static int deli_shoot(Game *g, int player, float x, float y, float r, int power) {
-    /* Optional skip button during opening cutscene */
+    /* Optional skip button during cutscenes */
     float pad = g->safe_area ? 12.0f : 0.0f;
     float sx = 522.0f - pad, sy = 62.0f + pad;
-    if (D.act == DL_CUT_INTRO && D.act_t < 4.6f &&
-        x >= sx - 6 && x <= sx + 104 && y >= sy - 4 && y <= sy + 30) {
-        D.act_t = 4.6f;
-        sound_play(SFX_MENU);
-        return HIT_SIDE_TARGET;
+    if (x >= sx - 6 && x <= sx + 104 && y >= sy - 4 && y <= sy + 30) {
+        if (D.act == DL_CUT_INTRO && D.act_t < 4.6f) {
+            D.act_t = 4.6f; sound_play(SFX_MENU); return HIT_SIDE_TARGET;
+        }
+        if (D.act == DL_POISON_CUT && D.act_t < 3.8f) {
+            D.act_t = 3.8f; sound_play(SFX_MENU); return HIT_SIDE_TARGET;
+        }
+        if (D.act == DL_EAT_BAGEL && D.act_t < 2.4f) {
+            D.act_t = 2.4f; sound_play(SFX_MENU); return HIT_SIDE_TARGET;
+        }
+        if (D.act == DL_SHIP_ARRIVE && D.act_t < 2.1f) {
+            D.act_t = 2.1f; sound_play(SFX_MENU); return HIT_SIDE_TARGET;
+        }
     }
 
-    /* Shoot-to-Order Bagel Menu */
+    /* Shoot-to-Order Bagel Menu (0.45s grace period + exact crosshair hit test prevents grenade mis-orders) */
     if (D.act == DL_ORDER_MENU) {
+        if (D.act_t < 0.45f) return HIT_NONE;
         for (int i = 0; i < BAGEL_COUNT; i++) {
             float x0 = card_x(i);
-            if (x + r >= x0 && x - r <= x0 + CARD_W && y + r >= CARD_Y && y - r <= CARD_Y + CARD_H) {
+            if (x >= x0 && x <= x0 + CARD_W && y >= CARD_Y && y <= CARD_Y + CARD_H) {
                 D.bagel_type = i;
                 sound_play(SFX_JOIN);
                 game_popup(g, x0 + CARD_W * 0.5f, CARD_Y + 40, 0xFFE848FF, "ORDERED!");
@@ -1715,6 +1751,7 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
             }
 
             a->hurt = 0.12f;
+            if (a->state == ES_AIM) a->t = fmaxf(0, a->t - 0.45f); /* alien aim-flinch! */
             int headshot = hit_circle(x, y, a->x, a->gy - 66 * a->scale * a->expose, 18 * a->scale + r * 0.5f);
             a->hp -= headshot ? (power + 1) : power;
             if (a->hp <= 0) {
@@ -1769,18 +1806,21 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
         deal_bar_damage(g, player, delta, D.ship_start_hp, x, y);
 
         if (D.bagel_hp <= 0) {
-            /* Giant Bagel purified! Heal team +25 HP and start eating celebration! */
+            /* Giant Bagel purified! Heal team (scaled by difficulty) and start celebration! */
+            int max_heal = g->difficulty == DIFF_ARCADE ? 15 : g->difficulty == DIFF_FAMILY ? 35 : 25;
             int heal = game_team_hp_max(g) - g->team_hp;
             if (heal < 0) heal = 0;
-            if (heal > 25) heal = 25;
+            if (heal > max_heal) heal = max_heal;
             g->team_hp += heal;
+            g->heal_amount = heal;
+            g->heal_flash = heal > 0 ? 2.0f : 0;
             sound_play(SFX_START);
             game_hitstop(g, 0.10f);
             game_particles(g, D.bx, D.by, 40, 0xFFE868FF, 320, 7, 160);
             game_banner(g, "BAGEL PURIFIED! DIG IN!", 2.2f);
             set_act(g, DL_EAT_BAGEL);
         }
-        return HIT_SIDE_TARGET;
+        return center ? HIT_FLOOR_WEAK : HIT_SIDE_TARGET;
     }
 
     /* Independence Day Alien Mothership Boss */
@@ -1803,30 +1843,25 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
             if (r < 20) { check_mothership_defeat(g); return hit; }
         }
 
-        /* 2. Check Left & Right Wing Plasma Turrets */
+        /* 2. Check closest Mothership hull weak point (Core vs Wing Turrets) so splash doesn't double-dip */
+        float cx = D.mx, cy = D.my + 26;
+        float core_r = (D.mstate == MS_CHARGE_LASER) ? 42.0f : 32.0f;
+        int best_hull = -1; /* 0=core, 1=turret0, 2=turret1 */
+        float best_d2 = 1e12f;
+        if (hit_circle(x, y, cx, cy, core_r + r)) {
+            float d2 = (cx - x) * (cx - x) + (cy - y) * (cy - y);
+            if (D.mstate == MS_CHARGE_LASER) d2 *= 0.25f;
+            best_d2 = d2; best_hull = 0;
+        }
         for (int i = 0; i < 2; i++) {
             if (D.turret_dead[i] > 0) continue;
             float tx = D.mx + (i == 0 ? -136 : 136), ty = D.my + 26;
-            if (!hit_circle(x, y, tx, ty, 24 + r)) continue;
-            int dmg = 5 * power;
-            D.turret_hp[i] -= power;
-            D.m_hurt = 0.08f;
-            if (D.turret_hp[i] <= 0) {
-                D.turret_dead[i] = 8.0f;
-                dmg += 20;
-                sound_play(SFX_BLOCK);
-                game_popup(g, tx, ty - 24, 0xFFA838FF, "TURRET DOWN!");
-                game_particles(g, tx, ty, 24, 0xFF9830FF, 280, 6, 180);
+            if (hit_circle(x, y, tx, ty, 24 + r)) {
+                float d2 = (tx - x) * (tx - x) + (ty - y) * (ty - y);
+                if (d2 < best_d2) { best_d2 = d2; best_hull = 1 + i; }
             }
-            deal_bar_damage(g, player, dmg, 1, tx, ty);
-            hit = HIT_SIDE_TARGET;
-            if (r < 20) { check_mothership_defeat(g); return hit; }
         }
-
-        /* 3. Check Central Super-Laser Core (Big Weak Point!) */
-        float cx = D.mx, cy = D.my + 26;
-        float core_r = (D.mstate == MS_CHARGE_LASER) ? 42.0f : 32.0f;
-        if (hit_circle(x, y, cx, cy, core_r + r)) {
+        if (best_hull == 0) {
             int dmg = (D.mstate == MS_CHARGE_LASER ? 10 : (D.mstate == MS_STUN ? 12 : 7)) * power;
             if (r >= MEGA_RADIUS) {
                 dmg += MEGA_BONUS_DMG;
@@ -1848,9 +1883,23 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
                 }
             }
             deal_bar_damage(g, player, dmg, 1, cx, cy);
+            hit = HIT_FLOOR_WEAK;
+        } else if (best_hull >= 1) {
+            int i = best_hull - 1;
+            float tx = D.mx + (i == 0 ? -136 : 136), ty = D.my + 26;
+            int dmg = 5 * power;
+            D.turret_hp[i] -= power;
+            D.m_hurt = 0.08f;
+            if (D.turret_hp[i] <= 0) {
+                D.turret_dead[i] = 8.0f;
+                dmg += 20;
+                sound_play(SFX_BLOCK);
+                game_popup(g, tx, ty - 24, 0xFFA838FF, "TURRET DOWN!");
+                game_particles(g, tx, ty, 24, 0xFF9830FF, 280, 6, 180);
+            }
+            deal_bar_damage(g, player, dmg, 1, tx, ty);
             hit = HIT_SIDE_TARGET;
         } else if (hit == HIT_NONE && fabsf(x - D.mx) < 190 + r && fabsf(y - D.my) < 42 + r) {
-            /* Outer saucer hull armor */
             hit = HIT_ARMOR;
         }
 

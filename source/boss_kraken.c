@@ -190,8 +190,8 @@ static void update_tentacle_logic(Game *g, int i, float dt) {
             float gx = t->gx;
             t->state = T_STRIKE; t->t = 0;
             t->fx = t->tx; t->fy = t->ty;
-            if (t->kind == ATK_SLAM) { t->dur = 0.22f; t->gx = gx; t->gy = 440; }
-            else { t->dur = 1.0f; t->gx = gx; t->gy = 410; }
+            if (t->kind == ATK_SLAM) { t->dur = 0.22f; t->gx = gx; t->gy = 378; }
+            else { t->dur = 1.0f; t->gx = gx; t->gy = 368; }
         }
         break;
     }
@@ -231,13 +231,16 @@ static void update_tentacle_logic(Game *g, int i, float dt) {
         t->tx = lerpf(t->fx, t->gx, ease(u)); t->ty = lerpf(t->fy, t->gy, ease(u));
         if (u >= 1) { t->state = T_GONE; t->t = 0; t->dur = K.phase >= 3 ? 3.0f : 4.5f; }
         break;
-    case T_GONE:
+    case T_GONE: {
+        int all_shut = (K.eye[0].closed > 0 && K.eye[1].closed > 0);
+        if (all_shut) t->t += dt * 0.6f; /* trim dead time when eyes are closed */
         if (u >= 1) {
             t->hp = t->hp_max = TIP_HP[K.phase];
             t->tx = t->bx; t->ty = t->by + 60;
             tent_goal(t, T_RISE, 0.9f, ix, iy);
         }
         break;
+    }
     }
 }
 
@@ -282,7 +285,10 @@ static void kraken_update(Game *g, float dt) {
         game_banner(g, phase == 2 ? "THE KRAKEN IS ENRAGED!" : "LAST STAND!", 2.2f);
         sound_play(SFX_ROAR);
         K.lightning = 0.4f;
-        for (int e = 0; e < 2; e++) K.eye[e].hp_max = 14 + phase * 3;
+        for (int e = 0; e < 2; e++) {
+            K.eye[e].hp_max = 14 + phase * 3;
+            if (K.eye[e].closed > 0) { K.eye[e].closed = 0; K.eye[e].hp = K.eye[e].hp_max; }
+        }
     }
     if (K.phase >= 2 && rand() % 400 == 0) K.lightning = 0.35f;
     if (K.roar > 0) { K.roar -= dt; return; }
@@ -305,6 +311,7 @@ static void kraken_update(Game *g, float dt) {
     if (K.ink_timer <= 0) {
         K.mouth = 0.6f;
         K.squash = 0.5f; /* spit recoil */
+        sound_play_at(SFX_BREACH, K.x);
         game_particles_k(g, K.x, K.y + 92, 10, 0x4A1A6AFF, 260, 5, 300, PK_STREAK);
         int n = INK_VOLLEY[K.phase] + (num_players(g) >= 3 ? 1 : 0);
         for (int k = 0; k < n; k++) {
@@ -354,9 +361,8 @@ static void draw_eye(Game *g, int e) {
         float s = e ? -1 : 1;
         thick_line(ex - 30 * s, ey_ - 36, ex + 22 * s, ey_ - 22, 9, 0x3A1050FF);
     }
-    /* eye HP pips */
-    for (int k = 0; k < ey->hp_max; k += 2)
-        rect(ex - 21 + k * 3, ey_ + EYE_R + 8, 5, 4, k < ey->hp ? 0xFFE040FF : 0x00000080);
+    /* centered eye HP bar (stays neat across all phases) */
+    bar(ex - 22, ey_ + EYE_R + 8, 44, 5, ey->hp / (float)ey->hp_max, 0xFFE040FF, 0x200828C0);
 }
 
 /* Body scale: idle breathing + anticipation puff before an ink spit + squash
@@ -381,6 +387,12 @@ static void kraken_draw_boss(Game *g) {
     if (K.roar > 0) spr_sil_xy(id, x, y, sx, sy, ang, col_alpha(0xFF2020FF, 0.25f + 0.25f * sinf(K.t * 30)));
     draw_eye(g, 0);
     draw_eye(g, 1);
+    /* Beak ink-spit telegraph glow (shootable to cancel!) */
+    if (!g->boss_dead && g->state == ST_FIGHT && K.ink_timer > 0 && K.ink_timer < 0.5f && K.roar <= 0) {
+        float u = (0.5f - K.ink_timer) / 0.5f;
+        glow(K.x, K.y + 78, 22 + 18 * u, 0xA848FF90);
+        ring(K.x, K.y + 78, 30 - 12 * u, 0xFF80FFFF, 3);
+    }
 }
 
 static void tentacle_point(Tentacle *t, int i, float u, float *x, float *y) {
@@ -447,6 +459,12 @@ static void draw_tentacle(Game *g, int i) {
         float sq = t->squash > 0 ? t->squash : 0, wind = t->state == T_WINDUP ? 0.12f * sinf(K.t * 18) : 0;
         spr_xy(SPR_TIP, t->tx, t->ty, (TIP_R + 2) * (1 + 0.45f * sq + wind), (TIP_R + 2) * (1 - 0.35f * sq - wind), K.t * 2 + i,
                t->state == T_RECOVER ? 0xFFFF80FF : WHITE);
+        if (t->state == T_WINDUP || (t->state == T_STRIKE && t->kind == ATK_SWEEP)) {
+            float tu = t->dur > 0 ? clampf(t->t / t->dur, 0, 1) : 1;
+            u32 wc = tu < 0.5f ? 0xFFE848FF : tu < 0.8f ? 0xFF8830FF : 0xFF3030FF;
+            ring(t->tx, t->ty, lerpf(TIP_R + 26, TIP_R + 4, tu), wc, 3);
+            text_c(t->tx, t->ty - TIP_R - 30, 0.52f, wc, "SHOOT!");
+        }
         if (attacking || t->hp < t->hp_max) /* tip HP */
             bar(t->tx - 22, t->ty - TIP_R - 14, 44, 5, t->hp / (float)t->hp_max, 0x80FF60FF, 0x400000FF);
         if (t->state == T_RECOVER) text_c(t->tx, t->ty - 50, 0.6f, 0xFFFF60FF, "WEAK!");
@@ -476,46 +494,69 @@ static void kraken_draw_front(Game *g) {
 /* ---------------------------------------------------------------- shooting */
 
 static int kraken_shoot(Game *g, int player, float x, float y, float r, int power) {
-    int result = HIT_NONE;
-    for (int i = 0; i < NUM_TENT; i++) { /* tentacle tips first (they're in front) */
+    /* Risk-reward beak ink-spit cancel! */
+    if (K.ink_timer > 0 && K.ink_timer < 0.45f && K.roar <= 0) {
+        float bx = K.x, by = K.y + 78, rr = 26 + r;
+        if ((bx - x) * (bx - x) + (by - y) * (by - y) < rr * rr) {
+            K.ink_timer = INK_EVERY[K.phase];
+            K.squash = -0.6f;
+            sound_play_at(SFX_BLOCK, bx);
+            game_damage_boss(g, player, 10 + 2 * power, bx, by);
+            game_add_score(g, player, 400, bx, by - 26, "GAGGED!");
+            game_particles(g, bx, by, 14, 0xA848FFFF, 240, 5, 200);
+            return HIT_WEAK;
+        }
+    }
+    /* Pick single closest weak point (tentacle tip or open eye) so wide blasts don't double/triple-dip */
+    int best_kind = 0, best_idx = -1; /* 1=tip, 2=eye */
+    float best_d2 = 1e12f;
+    int hit_shut_eye = 0;
+    for (int i = 0; i < NUM_TENT; i++) {
         Tentacle *t = &K.ten[i];
         if (!tip_visible(t) || t->state == T_RETREAT) continue;
         float rr = TIP_R + 8 + r;
-        if ((t->tx - x) * (t->tx - x) + (t->ty - y) * (t->ty - y) < rr * rr) {
-            int dmg = 2 * power * (t->state == T_RECOVER ? 2 : 1);
-            game_damage_boss(g, player, dmg, t->tx, t->ty);
-            t->hp -= power;
-            t->hurt = 0.1f;
-            if (t->hp <= 0) tentacle_blocked(g, i, player);
-            result = HIT_WEAK;
-            if (r < 20) return result;
-        }
+        float d2 = (t->tx - x) * (t->tx - x) + (t->ty - y) * (t->ty - y);
+        if (d2 < rr * rr && d2 < best_d2) { best_d2 = d2; best_kind = 1; best_idx = i; }
     }
     for (int e = 0; e < 2; e++) {
         Eye *ey = &K.eye[e];
         float ex = K.x + ey->dx, eyy = K.y + ey->dy, rr = EYE_R + 6 + r;
-        if ((ex - x) * (ex - x) + (eyy - y) * (eyy - y) < rr * rr) {
-            if (ey->closed > 0) { result = result ? result : HIT_ARMOR; continue; }
-            game_damage_boss(g, player, 3 * power, ex, eyy);
-            ey->hp -= power;
-            ey->hurt = 0.12f;
-            if (ey->hp <= 0) {
-                ey->closed = K.phase >= 3 ? 3.0f : 4.0f;
-                game_damage_boss(g, player, 10, ex, eyy - 20);
-                game_popup(g, ex, eyy - 50, 0xFFE040FF, "OUCH!");
-                game_particles(g, ex, eyy, 16, 0xFFFFFFFF, 220, 5, 200);
-                game_particles_k(g, ex, eyy, 10, 0xFFE040FF, 380, 4, 150, PK_STREAK);
-                game_spark(g, ex, eyy, 60);
-                game_shake(g, 6);
-                game_hitstop(g, 0.1f);
-                game_rumble(g, player, 0.2f);
-                K.squash = -0.8f;
-            }
-            result = HIT_WEAK;
-            if (r < 20) return result;
+        float d2 = (ex - x) * (ex - x) + (eyy - y) * (eyy - y);
+        if (d2 < rr * rr) {
+            if (ey->closed > 0) { hit_shut_eye = 1; continue; }
+            if (d2 < best_d2) { best_d2 = d2; best_kind = 2; best_idx = e; }
         }
     }
-    if (result) return result;
+    if (best_kind == 1) {
+        Tentacle *t = &K.ten[best_idx];
+        int dmg = 2 * power * (t->state == T_RECOVER ? 2 : 1);
+        game_damage_boss(g, player, dmg, t->tx, t->ty);
+        t->hp -= power;
+        t->hurt = 0.1f;
+        if (t->hp <= 0) tentacle_blocked(g, best_idx, player);
+        return HIT_WEAK;
+    }
+    if (best_kind == 2) {
+        Eye *ey = &K.eye[best_idx];
+        float ex = K.x + ey->dx, eyy = K.y + ey->dy;
+        game_damage_boss(g, player, 3 * power, ex, eyy);
+        ey->hp -= power;
+        ey->hurt = 0.12f;
+        if (ey->hp <= 0) {
+            ey->closed = K.phase >= 3 ? 3.0f : 4.0f;
+            game_damage_boss(g, player, 10, ex, eyy - 20);
+            game_popup(g, ex, eyy - 50, 0xFFE040FF, "OUCH!");
+            game_particles(g, ex, eyy, 16, 0xFFFFFFFF, 220, 5, 200);
+            game_particles_k(g, ex, eyy, 10, 0xFFE040FF, 380, 4, 150, PK_STREAK);
+            game_spark(g, ex, eyy, 60);
+            game_shake(g, 6);
+            game_hitstop(g, 0.1f);
+            game_rumble(g, player, 0.2f);
+            K.squash = -0.8f;
+        }
+        return HIT_WEAK;
+    }
+    if (hit_shut_eye) return HIT_ARMOR;
     /* armor: mantle or tentacle bodies */
     float dx = (x - K.x) / 112, dy = (y - (K.y - 25)) / 125;
     if (dx * dx + dy * dy < 1 && y < WATER_Y) return HIT_ARMOR;

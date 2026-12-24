@@ -116,13 +116,19 @@ static void start_boss(Game *g, int idx) {
     g->fight_time = 0;
     g->paused = 0;
     g->mega_phase_mask = 0;
+    g->score = 0;
+    g->overdrive = 0;
     g->team_hp_start = g->team_hp;
     g->fade_t = 1.0f;
     intro_cue = 0;
+    Weapon keep_w[MAX_PLAYERS];
+    for (int i = 0; i < MAX_PLAYERS; i++) keep_w[i] = g->pl[i].guns.selected;
     game_clear_systems(g);
     for (int i = 0; i < MAX_PLAYERS; i++) {
         Player *p = &g->pl[i];
+        if (g->rush && p->joined && keep_w[i] < W_COUNT) p->guns.selected = keep_w[i];
         p->damage = p->shots = p->hits = p->saves = 0;
+        p->score = p->headshots = p->disarms = p->rescues = p->props_broken = 0;
         p->charge = 0;
         p->charge_ready = 0;
         if (p->mega < 1) p->mega = 1; /* every boss starts with a mega shot ready */
@@ -166,9 +172,12 @@ static void try_start(Game *g) {
     }
     g->team_hp_max = g->team_hp = diff_team_hp(g->difficulty);
     g->rush_time = 0;
+    g->rush_score = 0;
     g->new_record = 0;
-    for (int i = 0; i < MAX_PLAYERS; i++)
+    for (int i = 0; i < MAX_PLAYERS; i++) {
         g->pl[i].rush_damage = g->pl[i].rush_shots = g->pl[i].rush_hits = g->pl[i].rush_saves = 0;
+        g->pl[i].rush_score = 0;
+    }
     g->rush = g->select == BOSS_COUNT; /* only BOSS RUSH chains on to the next boss */
     sound_play(SFX_START);
     start_boss(g, first);
@@ -248,8 +257,9 @@ static void attract_bots(Game *g, float dt) {
 static const char *save_path = "sd:/bossrush/save.txt";
 static int have_sd;
 #define MAX_SAVE_BOSSES 8
-static int best_time[MAX_SAVE_BOSSES], best_score[MAX_SAVE_BOSSES];
+static int best_time[MAX_SAVE_BOSSES], best_score[MAX_SAVE_BOSSES], best_points[MAX_SAVE_BOSSES];
 static int rush_time_by_count[MAX_SAVE_BOSSES + 1];
+static int saved_emblems_mask;
 
 static void save_load(void) {
     FILE *f = fopen(save_path, "r");
@@ -259,6 +269,10 @@ static void save_load(void) {
         int a, b, c;
         if (!strcmp(tag, "boss") && fscanf(f, "%d %d %d", &a, &b, &c) == 3) {
             if (a >= 0 && a < MAX_SAVE_BOSSES) { best_time[a] = b; best_score[a] = c; }
+        } else if (!strcmp(tag, "score") && fscanf(f, "%d %d", &a, &b) == 2) {
+            if (a >= 0 && a < MAX_SAVE_BOSSES) best_points[a] = b;
+        } else if (!strcmp(tag, "emblems") && fscanf(f, "%d", &a) == 1) {
+            saved_emblems_mask = a;
         } else if (!strcmp(tag, "rush") && fscanf(f, "%d", &a) == 1) {
             rush_time_by_count[5] = a; /* The original five-boss course. */
         } else if (!strcmp(tag, "rush_stages") && fscanf(f, "%d %d", &a, &b) == 2) {
@@ -274,6 +288,9 @@ static void save_store(void) {
     if (!f) return;
     for (int i = 0; i < MAX_SAVE_BOSSES; i++)
         if (best_time[i] || best_score[i]) fprintf(f, "boss %d %d %d\n", i, best_time[i], best_score[i]);
+    for (int i = 0; i < MAX_SAVE_BOSSES; i++)
+        if (best_points[i]) fprintf(f, "score %d %d\n", i, best_points[i]);
+    if (saved_emblems_mask) fprintf(f, "emblems %d\n", saved_emblems_mask);
     if (rush_time_by_count[5]) fprintf(f, "rush %d\n", rush_time_by_count[5]);
     for (int i = 1; i <= MAX_SAVE_BOSSES; i++)
         if (i != 5 && rush_time_by_count[i]) fprintf(f, "rush_stages %d %d\n", i, rush_time_by_count[i]);
@@ -282,11 +299,13 @@ static void save_store(void) {
 #endif
 
 #ifndef AUTOPLAY
-static int save_record_boss(int idx, int tsec, int score) {
+static int save_record_boss(int idx, int tsec, int score, int pts, int emblems) {
     if (idx < 0 || idx >= MAX_SAVE_BOSSES) return 0;
     int improved = 0;
     if (!best_time[idx] || tsec < best_time[idx]) { best_time[idx] = tsec; improved = 1; }
     if (score > best_score[idx]) { best_score[idx] = score; improved = 1; }
+    if (pts > best_points[idx]) { best_points[idx] = pts; improved = 1; }
+    if ((saved_emblems_mask | emblems) != saved_emblems_mask) { saved_emblems_mask |= emblems; improved = 1; }
     if (improved && have_sd) save_store();
     return improved;
 }
@@ -319,6 +338,7 @@ static char rank_letter(int score) {
 
 static void finish_stage(Game *g) {
     g->rush_time += g->fight_time;
+    g->rush_score += g->score;
     for (int i = 0; i < MAX_PLAYERS; i++) {
         Player *p = &g->pl[i];
         if (!p->joined) continue;
@@ -326,10 +346,11 @@ static void finish_stage(Game *g) {
         p->rush_shots += p->shots;
         p->rush_hits += p->hits;
         p->rush_saves += p->saves;
+        p->rush_score += p->score;
     }
     int next = g->rush ? first_implemented_from(g->rush_index + 1) : -1;
 #ifndef AUTOPLAY
-    int rec_boss = save_record_boss(g->rush_index, (int)(g->fight_time + 0.5f), team_score(g));
+    int rec_boss = save_record_boss(g->rush_index, (int)(g->fight_time + 0.5f), team_score(g), g->score, g->emblems_mask);
     if (!g->rush && rec_boss) g->new_record = 1;
 #endif
     if (next < 0) {
@@ -345,15 +366,17 @@ static void finish_stage(Game *g) {
     int heal = cap - g->team_hp;
     int max_heal = diff_rush_heal(g->difficulty);
     if (heal > max_heal) heal = max_heal;
+    if (heal < 0) heal = 0;
     g->team_hp += heal;
+    if (heal > 0) sound_play(SFX_CROSSFIRE);
     start_boss(g, next);
     g->heal_amount = heal;
-    g->heal_flash = heal ? 1.6f : 0;
+    g->heal_flash = heal ? 2.6f : 0;
 }
 
 /* ------------------------------------------------------------------ input */
 
-typedef struct { u32 down, held, up; int ir_valid; float ir_x, ir_y; int connected; } Pad;
+typedef struct { u32 down, held, up; int ir_valid; float ir_x, ir_y, accel_mag; int connected; } Pad;
 
 static void read_pads(Pad pads[MAX_PLAYERS]) {
     WPAD_ScanPads();
@@ -370,7 +393,11 @@ static void read_pads(Pad pads[MAX_PLAYERS]) {
         if (i < 2) { p->connected = 0; continue; } /* bots own P1/P2 in the demo build */
 #endif
         WPADData *d = WPAD_Data(i);
-        if (d && d->ir.valid) { p->ir_valid = 1; p->ir_x = d->ir.x * (SCREEN_W+2*view_margin)/SCREEN_W - view_margin; p->ir_y = d->ir.y; }
+        if (d) {
+            if (d->ir.valid) { p->ir_valid = 1; p->ir_x = d->ir.x * (SCREEN_W+2*view_margin)/SCREEN_W - view_margin; p->ir_y = d->ir.y; }
+            float gx = d->gforce.x, gy = d->gforce.y, gz = d->gforce.z;
+            p->accel_mag = sqrtf(gx * gx + gy * gy + gz * gz);
+        }
     }
 }
 
@@ -438,16 +465,19 @@ static void handle_players(Game *g, Pad pads[MAX_PLAYERS], float dt) {
             p->x = clampf(p->x, -view_margin, SCREEN_W + view_margin);
             p->y = clampf(p->y, 0, SCREEN_H);
             p->ir_valid = 1;
+            p->offscreen_t = 0;
         } else if (pad->connected) {
             p->ir_valid = 0;
             p->ir_had_pos = 0;
+            p->offscreen_t += dt;
         }
         if (g->paused) continue;
         if (p->fire_cd > 0) p->fire_cd -= dt;
         if (p->flash > 0) p->flash -= dt;
         if (p->mega_beam_t > 0) p->mega_beam_t -= dt;
+        if (p->shake_cd > 0) p->shake_cd -= dt;
         if (p->joined) p->join_t += dt;
-        if (!pad->connected) continue;
+        if (!pad->connected) { p->ducking = 0; continue; }
         if ((g->state == ST_TITLE || g->state == ST_INTRO || g->state == ST_FIGHT) &&
             (pad->down & WPAD_BUTTON_A) && !p->joined) {
             join(g, i); /* drop-in co-op: a late player joins the fight */
@@ -465,17 +495,30 @@ static void handle_players(Game *g, Pad pads[MAX_PLAYERS], float dt) {
             }
         }
         p->x = clampf(p->x, -view_margin, SCREEN_W+view_margin); p->y = clampf(p->y, 0, SCREEN_H);
-        if (g->state!=ST_FIGHT && g->state!=ST_INTRO) continue;
+        if (g->state!=ST_FIGHT && g->state!=ST_INTRO) { p->ducking = 0; continue; }
         if (pad->ir_valid && (pad->down & WPAD_BUTTON_LEFT)) weapons_cycle(g,i,-1);
         else if (pad->ir_valid && (pad->down & WPAD_BUTTON_RIGHT)) weapons_cycle(g,i,1);
         else if (pad->down & WPAD_BUTTON_2) weapons_cycle(g,i,1);
-        if (g->state!=ST_FIGHT) continue;
+        if (g->state!=ST_FIGHT) { p->ducking = 0; continue; }
         Weapon w=p->guns.selected;
+        /* Time Crisis personal duck (hold D-pad Down while pointing): 2x reload & dodges targeted hits */
+        p->ducking = (pad->ir_valid && (pad->held & WPAD_BUTTON_DOWN)) ? 1 : 0;
+        /* Wii Remote wrist flick / D-pad Down tap / off-screen tap triggers manual or Active Reload */
+        int flick = (pad->accel_mag > 2.15f && p->shake_cd <= 0);
+        if (flick) p->shake_cd = 0.35f;
+        int offscreen_click = (!pad->ir_valid && p->offscreen_t > 0.12f && (pad->down & WPAD_BUTTON_A));
+        int down_tap = (pad->ir_valid && (pad->down & WPAD_BUTTON_DOWN));
+        if (p->guns.reload[w] > 0 && (flick || down_tap || (pad->down & WPAD_BUTTON_A))) {
+            weapons_try_active_reload(g, i);
+            pad->down &= ~WPAD_BUTTON_A;
+        } else if (flick || down_tap || offscreen_click) {
+            if (weapons_start_reload(g, i) && offscreen_click) pad->down &= ~WPAD_BUTTON_A;
+        }
         int press=pad->down & WPAD_BUTTON_A;
         int firing=press || (pad->held & WPAD_BUTTON_A);
-        if (!firing) p->guns.plasma=0;
+        if (!firing || p->ducking) p->guns.plasma=0;
         if (pad->down & WPAD_BUTTON_1) weapons_fire(g,i,LASER);
-        else if (firing && p->fire_cd<=0 && (w!=W_MEGA || press)) {
+        else if (!p->ducking && firing && p->fire_cd<=0 && (w!=W_MEGA || press)) {
             if (w==W_PLASMA && p->guns.reload[w]<=0)
                 p->guns.plasma=clampf(p->guns.plasma+dt/.25f,0,1);
             weapons_fire(g,i,PRIMARY);
@@ -500,10 +543,20 @@ static void handle_players(Game *g, Pad pads[MAX_PLAYERS], float dt) {
 static void update_rumble(Game *g, float dt) {
     for (int i = 0; i < MAX_PLAYERS; i++) {
         Player *p = &g->pl[i];
+        int on = 0;
         if (p->rumble_t > 0) {
             p->rumble_t -= dt;
-            if (p->connected) WPAD_Rumble(i, p->rumble_t > 0);
+            if (p->rumble_t > 0) on = 1;
         }
+        if (p->rumble_mask) {
+            if (p->rumble_mask & 1u) on = 1;
+            p->rumble_step += dt;
+            while (p->rumble_step >= (1.0f / 60.0f) && p->rumble_mask) {
+                p->rumble_step -= (1.0f / 60.0f);
+                p->rumble_mask >>= 1;
+            }
+        }
+        if (p->connected) WPAD_Rumble(i, on);
     }
 }
 
@@ -766,12 +819,34 @@ static void draw_crosshair(Game *g, int i) {
         ring(x,y,20,col_alpha(WHITE,g->calm_mode?.25f:.7f),2);
     }
     float radius=14+clampf(p->flash*42,0,4);
-    ring(x,y,radius+1,col_alpha(BLACK,a*.82f),5);
-    ring(x,y,radius,c,3);
-    u32 hm_col = p->hit_kind == 4 ? 0x7FE8FFFF
+    /* Distinct 4P reticle geometry so players never lose their cursor in co-op chaos */
+    if (i == 0) {
+        ring(x,y,radius+1,col_alpha(BLACK,a*.82f),5);
+        ring(x,y,radius,c,3);
+    } else if (i == 1) {
+        for (int dx=-1;dx<=1;dx+=2) for (int dy=-1;dy<=1;dy+=2) {
+            thick_line(x+dx*radius,y+dy*radius,x+dx*(radius-7),y+dy*radius,4,0x020916C0);
+            thick_line(x+dx*radius,y+dy*radius,x+dx*radius,y+dy*(radius-7),4,0x020916C0);
+            thick_line(x+dx*radius,y+dy*radius,x+dx*(radius-7),y+dy*radius,2.5f,c);
+            thick_line(x+dx*radius,y+dy*radius,x+dx*radius,y+dy*(radius-7),2.5f,c);
+        }
+    } else if (i == 2) {
+        ring(x,y,radius,col_alpha(c,0.55f),2);
+        for (int k=0;k<3;k++) {
+            float ang=-1.5708f+k*2.0944f;
+            float ax=x+cosf(ang)*(radius+5), ay=y+sinf(ang)*(radius+5);
+            thick_line(ax,ay,x+cosf(ang)*(radius-4),y+sinf(ang)*(radius-4),3.5f,c);
+        }
+    } else {
+        thick_line(x,y-radius-2,x+radius+2,y,3,c);
+        thick_line(x+radius+2,y,x,y+radius+2,3,c);
+        thick_line(x,y+radius+2,x-radius-2,y,3,c);
+        thick_line(x-radius-2,y,x,y-radius-2,3,c);
+    }
+    u32 hm_col = p->hit_kind == HIT_MEGA ? 0x7FE8FFFF
                : p->hit_kind == HIT_WEAK ? 0xFFE040FF
                : p->hit_kind == HIT_ARMOR ? 0x9AA6B8FF : WHITE;
-    float hm_len = p->hit_kind == HIT_ARMOR ? 4.0f : p->hit_kind == 4 ? 9.0f : p->hit_kind == HIT_WEAK ? 7.5f : 6.0f;
+    float hm_len = p->hit_kind == HIT_ARMOR ? 4.0f : p->hit_kind == HIT_MEGA ? 9.0f : p->hit_kind == HIT_WEAK ? 7.5f : 6.0f;
     for (int d=-1;d<=1;d+=2) {
         float end=d*(radius+9);
         thick_line(x+end,y,x+d*8,y,5,0x020916AB);
@@ -798,22 +873,43 @@ static void draw_crosshair(Game *g, int i) {
         if (w==W_GRENADE && p->guns.grenade_t<=0)
             ring(x,y,88,col_alpha(p->color,.40f),2);
         if (p->guns.plasma>0) arc_ring(x,y,26,p->guns.plasma,0xD6A4FFFF,4);
-        /* Crosshair-local reload / overheat arc & floating weapon-switch tag */
+        /* Crosshair-local reload / Active Reload sweet spot / overheat / diegetic ammo */
         if (p->guns.reload[w] > 0 && arsenal[w].reload > 0) {
-            float prog = 1.0f - p->guns.reload[w] / arsenal[w].reload;
-            arc_ring(x, y, 22, clampf(prog, 0, 1), 0xFFAB48FF, 3.5f);
-            text_c(x, y - 34, 0.38f, 0xFFAB48FF, "RELOAD");
+            float prog = clampf(1.0f - p->guns.reload[w] / arsenal[w].reload, 0, 1);
+            int in_sweet = (!p->guns.reload_fumbled && prog >= 0.52f && prog <= 0.78f);
+            arc_ring(x, y, 22, prog, in_sweet ? 0xFFE848FF : 0xFFAB48FF, in_sweet ? 4.5f : 3.5f);
+            /* Gold sweet-spot tick markers on the reload ring */
+            if (!p->guns.reload_fumbled) {
+                for (int s = 0; s < 2; s++) {
+                    float a0 = -1.5708f + (s ? 0.78f : 0.52f) * 6.283185f;
+                    thick_line(x + cosf(a0) * 18, y + sinf(a0) * 18, x + cosf(a0) * 26, y + sinf(a0) * 26, 2.5f, 0xFFE848FF);
+                }
+            }
+            text_c(x, y - 34, 0.38f, in_sweet ? 0xFFE848FF : 0xFFAB48FF, in_sweet ? "ACTIVE! (A)" : "RELOAD");
         } else if (w == W_MINIGUN && p->guns.overheated) {
             u32 oc = !g->calm_mode && sinf(g->time * 22) > 0 ? WHITE : 0xFF4433FF;
             arc_ring(x, y, 22, p->guns.heat, oc, 3.5f);
             text_c(x, y - 34, 0.38f, oc, "OVERHEAT");
+        } else if (p->ducking) {
+            text_c(x, y - 34, 0.40f, 0x70FFE8FF, "COVER (2X RELOAD)");
         } else if (p->weapon_tag_t > 0) {
             static const char *const TAGS[W_COUNT] = {
-                "DUAL PISTOLS", "RIFLE  2X DMG", "SHOTGUN  5X2",
-                "GRENADE  COVER BLAST", "PLASMA  PIERCE", "MINIGUN  RAPID", "MEGA LASER"
+                "DUAL PISTOLS", "RIFLE  PRECISION", "SHOTGUN  5-PELLET",
+                "GRENADE  COVER BLAST", "PLASMA  PIERCE", "MINIGUN  HOT ZONE", "MEGA LASER"
             };
             float wa = clampf(p->weapon_tag_t * 2.2f, 0, 1);
             text_c(x, y - 34, 0.42f, col_alpha(arsenal[w].accent, wa), "%s", TAGS[w]);
+        }
+        /* Diegetic mini ammo / heat strip directly under crosshair */
+        int cap = (w == W_DUAL && (!g->boss || !g->boss->rail)) ? 0 : arsenal[w].capacity;
+        if (cap > 0 && p->guns.reload[w] <= 0) {
+            float frac = clampf(p->guns.rounds[w] / (float)cap, 0, 1);
+            u32 ac = p->guns.gold_mag[w] > 0 || g->overdrive_t > 0 ? 0xFFE848FF
+                   : p->guns.rounds[w] <= 2 ? 0xFF5040FF : arsenal[w].accent;
+            bar(x - 16, y + 20, 32, 3.5f, frac, ac, 0x07132CC0);
+        } else if (w == W_MINIGUN && p->guns.heat > 0.05f) {
+            int hot = (p->guns.heat >= 0.60f && p->guns.heat <= 0.92f);
+            bar(x - 16, y + 20, 32, 3.5f, p->guns.heat, hot ? 0xFFE848FF : 0xFF5E35FF, 0x07132CC0);
         }
         if (p->charge > 0) {
             u32 cc2 = p->charge >= 1 && !g->calm_mode && sinf(g->time * 30) > 0 ? WHITE : c;
@@ -854,7 +950,15 @@ static void draw_hud(Game *g) {
     rect(left_x,top_y,4,42,bc);
     text(left_x+12,top_y+1,.61f,WHITE,"%s",g->boss->name);
     int elapsed=(int)g->fight_time;
-    text_c(320,top_y+2,.54f,0xBDD9F4FF,"%02d:%02d",elapsed/60,elapsed%60);
+    text_c(320,top_y+2,.50f,0xBDD9F4FF,"%02d:%02d",elapsed/60,elapsed%60);
+    if (g->score > 0) {
+        int mult = g->chain >= 24 ? 4 : g->chain >= 12 ? 3 : g->chain >= 5 ? 2 : 1;
+        if (g->overdrive_t > 0) mult *= 2;
+        if (mult > 1)
+            text_c(458, top_y + 2, 0.46f, 0xFFE860FF, "%d  x%d", g->score, mult);
+        else
+            text_c(458, top_y + 2, 0.46f, 0xD8ECFFFF, "%d", g->score);
+    }
     text_c(right_x-40,top_y+1,.6f,WHITE,"%d%%",(int)ceilf(f*100));
     float bw = top_w - 24;
     bar(left_x+12,top_y+24,bw,10,shown_boss,0xFFE8B0FF,0x351B36FF);
@@ -873,8 +977,12 @@ static void draw_hud(Game *g) {
     rect(left_x,bot_y,4,43,tc);
     text(left_x+12,bot_y+2,.56f,WHITE,"TEAM HP");
     text_c(left_x+hp_w-26,bot_y+2,.56f,tc,"%d",g->team_hp);
-    bar(left_x+12,bot_y+26,hp_w-24,9,shown_team,0xFF8080FF,0x25354AFF);
-    if (tf>0) rect(left_x+12,bot_y+26,(hp_w-24)*tf,9,tc);
+    bar(left_x+12,bot_y+26,hp_w-24,8,shown_team,0xFF8080FF,0x25354AFF);
+    if (tf>0) rect(left_x+12,bot_y+26,(hp_w-24)*tf,8,tc);
+    /* Shared Team Overdrive micro-gauge tucked below Team HP bar */
+    float od_frac = g->overdrive_t > 0 ? clampf(g->overdrive_t / 6.0f, 0, 1) : clampf(g->overdrive / 100.0f, 0, 1);
+    u32 od_col = g->overdrive_t > 0 ? (sinf(g->time * 20) > 0 ? WHITE : 0xFFE848FF) : 0x58D8FFFF;
+    bar(left_x+12,bot_y+36,hp_w-24,4,od_frac,od_col,0x142238FF);
     if (g->heal_flash>0)
         text(left_x+12,bot_y-25,.62f,col_alpha(tc,clampf(g->heal_flash,0,1)),"+%d HP",g->heal_amount);
     /* Four fixed-size cards fit the 4:3 safe area, including rail magazines. */
@@ -1126,9 +1234,10 @@ static void draw_results(Game *g, int won) {
     int score = hp_pct + avg_acc / 2; /* team rank score, 0..150 */
     char rank = rank_letter(score);
     u32 rc = score >= 130 ? 0xFFD030FF : score >= 110 ? 0x60FF70FF : score >= 85 ? 0x50C8FFFF : score >= 60 ? 0xFFA030FF : 0xFF6060FF;
-    if (won)
-        text_c(320, 322 + oy, 0.50f, col_alpha(0xC0C0C0FF, fa), "DAMAGE %d   ACC %d%%   %s   RANK %c", total_dmg, avg_acc, diff_name(g->difficulty), rank);
-    else
+    if (won) {
+        int tot_pts = rush_win ? g->rush_score : g->score;
+        text_c(320, 322 + oy, 0.46f, col_alpha(0xD8E8FFFF, fa), "SCORE %d   DMG %d   ACC %d%%   %s   RANK %c", tot_pts, total_dmg, avg_acc, diff_name(g->difficulty), rank);
+    } else
         text_c(320, 322 + oy, 0.54f, col_alpha(0xC0C0C0FF, fa), "DAMAGE %d   ACC %d%%   %s", total_dmg, avg_acc, diff_name(g->difficulty));
     if (won && g->state_t > 0.7f) {
         float rp = clampf((g->state_t - 0.7f) / 0.4f, 0, 1);
@@ -1196,8 +1305,14 @@ static void draw(Game *g) {
 #endif
     if (g->state == ST_DEFEAT) {
         int next = g->rush ? first_implemented_from(g->rush_index + 1) : -1;
-        if (next >= 0)
+        if (next >= 0) {
             text_c(320, 253, 0.72f, WHITE, "UP NEXT: %s", BOSS_TABLE[next]->name);
+            int preview_heal = game_team_hp_max(g) - g->team_hp;
+            int mh = diff_rush_heal(g->difficulty);
+            if (preview_heal > mh) preview_heal = mh;
+            if (preview_heal > 0)
+                text_c(320, 282, 0.56f, 0x60FF98FF, "+%d TEAM HP ON NEXT STAGE!", preview_heal);
+        }
     }
     if (g->state == ST_WIN) draw_results(g, 1);
     if (g->state == ST_GAMEOVER) draw_results(g, 0);

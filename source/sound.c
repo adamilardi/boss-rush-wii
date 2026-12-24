@@ -48,6 +48,14 @@ static const struct { int length, volume; } defs[SFX_COUNT] = {
     [SFX_VICTORY]   = {24576, 130},
     [SFX_GAMEOVER]  = {20480, 125},
     [SFX_CROSSFIRE] = {6144, 118},
+    [SFX_HEADSHOT]      = {2560, 112},
+    [SFX_DISARM]        = {4608, 122},
+    [SFX_RESCUE]        = {9216, 128},
+    [SFX_ACTIVE_RELOAD] = {3584, 120},
+    [SFX_SHIELD_BREAK]  = {5632, 134},
+    [SFX_EXPLODE]       = {9216, 148},
+    [SFX_CHAIN_UP]      = {2560, 102},
+    [SFX_OVERDRIVE]     = {12288, 138},
 };
 
 static float noise01(void) { return (rand() / (float)RAND_MAX) * 2.0f - 1.0f; }
@@ -243,6 +251,55 @@ static void gen_sfx(int s) {
             x = (sinf(ph) * 0.5f + sinf(ph * 1.5f) * 0.3f + sqr(ph) * 0.15f) * powf(1 - u, 1.1f);
             break;
         }
+        case SFX_HEADSHOT: { /* crisp glass-bell crit ding */
+            ph += 6.2831853f * (2100.0f + 420.0f * (1 - u)) / RATE;
+            x = (sinf(ph) * 0.65f + sinf(ph * 2.02f) * 0.35f) * expf(-tt * 38);
+            break;
+        }
+        case SFX_DISARM: { /* Virtua Cop ricochet whip + bright chime */
+            float f = u < 0.45f ? 1900.0f - 1100.0f * u : 1568.0f;
+            ph += 6.2831853f * f / RATE;
+            x = (sinf(ph) * 0.6f + saw(ph) * 0.25f + (u < 0.2f ? noise01() * 0.4f : 0)) * powf(1 - u, 1.0f);
+            break;
+        }
+        case SFX_RESCUE: { /* ascending major triad hero fanfare */
+            static const float rn[3] = {587.33f, 739.99f, 880.0f};
+            int seg = u < 0.33f ? 0 : u < 0.66f ? 1 : 2;
+            ph += 6.2831853f * rn[seg] / RATE;
+            x = (sinf(ph) * 0.55f + sqr(ph) * 0.25f + sinf(ph * 2) * 0.18f) * powf(1 - u * 0.7f, 1.1f);
+            break;
+        }
+        case SFX_ACTIVE_RELOAD: { /* snappy double-click + golden ping */
+            float c1 = expf(-tt * 280);
+            float t2 = tt - 0.036f;
+            float c2 = t2 > 0 ? expf(-t2 * 95) : 0;
+            ph += 6.2831853f * (t2 > 0 ? 1760.0f : 1200.0f) / RATE;
+            x = (i < 160 ? noise01() * c1 * 0.8f : 0) + sinf(ph) * (0.4f * c1 + 0.75f * c2);
+            break;
+        }
+        case SFX_SHIELD_BREAK: { /* metallic shatter + clang */
+            lp += 0.28f * (noise01() - lp);
+            ph += 6.2831853f * (980.0f - 620.0f * u) / RATE;
+            x = (lp * 1.1f + sinf(ph) * 0.5f + sqr(ph * 1.41f) * 0.35f) * expf(-tt * 18);
+            break;
+        }
+        case SFX_EXPLODE: { /* punchy propane/crate boom */
+            lp += 0.14f * (noise01() - lp);
+            ph += 6.2831853f * (110.0f * expf(-tt * 12) + 34.0f) / RATE;
+            x = (sinf(ph) * 0.85f + lp * 1.75f) * powf(1 - u, 1.6f);
+            break;
+        }
+        case SFX_CHAIN_UP: { /* bright rising arcade combo ping */
+            ph += 6.2831853f * (1046.5f + 520.0f * u) / RATE;
+            x = (sinf(ph) * 0.6f + sinf(ph * 2) * 0.25f) * expf(-tt * 28);
+            break;
+        }
+        case SFX_OVERDRIVE: { /* triumphant surging overdrive chord */
+            float f = 440.0f + 440.0f * u;
+            ph += 6.2831853f * f / RATE;
+            x = (saw(ph) * 0.45f + sinf(ph * 1.5f) * 0.35f + sqr(ph * 0.5f) * 0.25f) * sinf(u * 3.14159f);
+            break;
+        }
         default:
             x = sinf(ph += 6.2831853f * 400.0f / RATE) * (1 - u);
             break;
@@ -293,9 +350,11 @@ void sound_init(void) {
     ASND_Pause(0);
 }
 
-static void play_panned(Sound s, float pan) {
+static void play_panned_pitched(Sound s, float pan, float pitch) {
     if (pan < -0.65f) pan = -0.65f;
     if (pan > 0.65f) pan = 0.65f;
+    if (pitch < 0.70f) pitch = 0.70f;
+    if (pitch > 1.50f) pitch = 1.50f;
     int vol = defs[s].volume;
     int left = (int)(vol * (1.0f - pan * 0.55f));
     int right = (int)(vol * (1.0f + pan * 0.55f));
@@ -303,16 +362,25 @@ static void play_panned(Sound s, float pan) {
     if (right > 255) right = 255;
     int voice = ASND_GetFirstUnusedVoice();
     if (voice >= 0)
-        ASND_SetVoice(voice, VOICE_MONO_16BIT, RATE, 0, samples[s],
+        ASND_SetVoice(voice, VOICE_MONO_16BIT, (int)(RATE * pitch), 0, samples[s],
                       defs[s].length * sizeof(s16), left, right, NULL);
 }
 
-void sound_play(Sound s) { play_panned(s, 0.0f); }
+void sound_play(Sound s) { play_panned_pitched(s, 0.0f, 1.0f); }
 
-void sound_play_at(Sound s, float x) {
+void sound_play_pitched(Sound s, float x, float pitch) {
     float span = SCREEN_W * 0.5f + view_margin;
     float pan = span > 1.0f ? (x - SCREEN_W * 0.5f) / span : 0.0f;
-    play_panned(s, pan);
+    play_panned_pitched(s, pan, pitch);
+}
+
+void sound_play_at(Sound s, float x) {
+    float jitter = 1.0f;
+    if (s == SFX_SHOT || s == SFX_RIFLE || s == SFX_SPIN || s == SFX_SCATTER ||
+        s == SFX_POP || s == SFX_HIT || s == SFX_TINK) {
+        jitter = 0.96f + (rand() % 81) * 0.001f; /* +/-4% pitch jitter eliminates fatigue */
+    }
+    sound_play_pitched(s, x, jitter);
 }
 
 void sound_end(void) {

@@ -107,7 +107,7 @@ static void megajaw_init(Game *g) {
     for (int i = 0; i < MAX_GEYSER; i++) J.gey[i].active = 0;
     J.t = 0; J.phase = 1; J.state = S_CIRCLE; J.st = J.dur = 0;
     J.last_bite = 0; J.combo = 0; J.roar = 0;
-    J.atk_timer = 4.2f; J.ham_timer = 5.0f; J.gey_timer = 3.0f; J.wild = 0;
+    J.atk_timer = 1.1f; J.ham_timer = 1.6f; J.gey_timer = 3.0f; J.wild = 0;
     J.circ_a = 3.5f; J.fin_x = 320; J.fin_y = POOL_Y + 8; J.fin_dir = 1;
     J.open = 0; J.hurt = 0; J.weak = 0; J.scale = 1; J.dir = 1;
     J.bx = 320; J.by = POOL_Y + 200; J.cs = 1; J.sn = 0;
@@ -194,6 +194,7 @@ static void update_hammers(Game *g, float dt) {
             Proj *p = game_spawn_proj(g, h->x, h->y, tx, ty, SPOUT_SPEED[J.phase] * frand(0.9f, 1.1f), 70, 32, 1,
                                       DMG_SPOUT, 0x4FB8F0FF);
             if (p) p->splat = 0xBFE4FFC0;
+            sound_play_at(SFX_POP, h->x);
             game_particles(g, h->x, h->y, 8, 0xBFE4FFFF, 140, 4, 100);
         }
     }
@@ -234,9 +235,11 @@ static void update_geysers(Game *g, float dt) {
         if (ge->t > 1.3f && fighting) { /* erupting */
             for (int p = 0; p < MAX_PLAYERS; p++) {
                 Player *pl = &g->pl[p];
-                if (!pl->joined || fabsf(pl->x - ge->x) > 44) continue;
+                if (!pl->joined || pl->ducking || fabsf(pl->x - ge->x) > 44) continue;
                 pl->fire_cd = fmaxf(pl->fire_cd, 0.35f);
                 pl->charge = 0;
+                pl->charge_ready = 0;
+                pl->guns.plasma = 0;
                 if (J.soak[p] <= 0) {
                     game_popup(g, pl->x, pl->y - 30, 0x80D8FFFF, "SOAKED!");
                     pl->rumble_t = 0.25f;
@@ -566,9 +569,12 @@ static void megajaw_draw_front(Game *g) {
         if (!ge->active) continue;
         float blink = 0.35f + 0.35f * (0.5f + 0.5f * sinf(ge->t * 12));
         if (ge->t < 1.3f) {
+            float gu = clampf(ge->t / 1.3f, 0, 1);
+            u32 gc = gu > 0.75f ? 0xFF3030FF : 0xFFE848FF;
             rect(ge->x - 44, 0, 88, SCREEN_H, col_alpha(0xFF3030FF, blink * 0.35f));
-            rect_outline(ge->x - 44, 0, 88, SCREEN_H, col_alpha(0xFF3030FF, blink), 3);
+            rect_outline(ge->x - 44, 0, 88, SCREEN_H, col_alpha(gc, blink), 3);
             ellipse(ge->x, POOL_Y + 10, 44 + 6 * sinf(J.t * 20), 11, col_alpha(0xFFFFFFFF, 0.6f));
+            bar(ge->x - 32, POOL_Y + 22, 64, 7, gu, gc, 0x182038FF);
             text_c(ge->x, 95, 0.65f, WHITE, "MOVE AIM");
         } else {
             float u = (ge->t - 1.3f) / 1.0f;
@@ -633,7 +639,7 @@ static int megajaw_shoot(Game *g, int player, float x, float y, float r, int pow
             game_rumble(g, player, 0.1f);
             h->active = 0;
         }
-        result = HIT_WEAK;
+        result = HIT_SIDE_TARGET;
         if (r < 20) return result;
     }
     if (J.weak && (J.state == S_BREACH || J.state == S_BITE)) {
@@ -642,16 +648,19 @@ static int megajaw_shoot(Game *g, int player, float x, float y, float r, int pow
         float es = shark_target(&p,SHARK_EYE,&ex,&ey);
         float gs = shark_target(&p,SHARK_GILLS,&gx,&gy);
         float ms = shark_target(&p,SHARK_MOUTH,&mx,&my);
-        int hit_any = 0, dmg = 0;
-        float ax = x, ay = y;
-        if (near(ex, ey, ax, ay, 23 * es + r)) { dmg += EYE_DMG * power; hit_any = 1; }
-        if (J.open > 0.35f && near(mx, my, ax, ay, 26 * ms + r)) { dmg += MOUTH_DMG * power; hit_any = 1; game_popup(g, mx, my - 30, 0xFF8080FF, "CHOMP x2"); }
-        if (near(gx, gy, ax, ay, 22 * gs + r)) { dmg += GILL_DMG * power; hit_any = 1; }
-        if (hit_any) {
-            game_damage_boss(g, player, dmg, ax, ay);
+        int hit_m = (J.open > 0.35f && near(mx, my, x, y, 26 * ms + r));
+        int hit_e = near(ex, ey, x, y, 23 * es + r);
+        int hit_g = near(gx, gy, x, y, 22 * gs + r);
+        if (hit_m || hit_e || hit_g) {
+            /* Score single highest-value weak spot reached so wide blasts don't triple-dip */
+            int dmg = hit_m ? MOUTH_DMG * power : hit_e ? EYE_DMG * power : GILL_DMG * power;
+            float wx = hit_m ? mx : hit_e ? ex : gx;
+            float wy = hit_m ? my : hit_e ? ey : gy;
+            if (hit_m) game_popup(g, mx, my - 30, 0xFF8080FF, "CHOMP x2");
+            game_damage_boss(g, player, dmg, wx, wy);
             J.hurt = 0.1f;
             if (J.state == S_BITE) J.bite_dmg += dmg;
-            game_particles(g, ax, ay, 8, 0xFF6060FF, 160, 4, 100);
+            game_particles(g, wx, wy, 8, 0xFF6060FF, 160, 4, 100);
             return HIT_WEAK;
         }
     }

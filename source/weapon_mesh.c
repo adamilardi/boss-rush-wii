@@ -61,7 +61,7 @@ static void barrel(const Pose *p,float x,float y,float z,float radius,float leng
     }
 }
 
-static V model(const Pose *p,Weapon w,u32 stripe,float reload,float recoil,float spin) {
+static V model(const Pose *p,Weapon w,u32 stripe,float reload,float recoil,float spin,int drum_step) {
     const u32 dark=0x182339FF, steel=0x526783FF, silver=0xB7CAD7FF;
     u32 ink=arsenal[w].accent;
     float width=w==W_DUAL?16:26;
@@ -117,7 +117,7 @@ static V model(const Pose *p,Weapon w,u32 stripe,float reload,float recoil,float
     case W_GRENADE:
         barrel(p,0,0,25,21,36,steel);
         for (int j=0;j<6;j++) {
-            float a=j*1.0472f+reload*2;
+            float a=(j+drum_step)*1.0472f+reload*2;
             barrel(p,15*cosf(a),15*sinf(a),23,5,33,dark);
         }
         barrel(p,0,0,57,16,29,dark);
@@ -154,7 +154,7 @@ static V model(const Pose *p,Weapon w,u32 stripe,float reload,float recoil,float
 
 static void effects(const Game *g,const Player *p,V muzzle,float x) {
     const Arsenal *a=&p->guns;
-    u32 ink=arsenal[a->fired].accent;
+    u32 ink=a->fired_gold ? 0xFFE850FF : arsenal[a->fired].accent;
     if (p->mega_beam_t > 0) { /* mega laser beam, locked to the impact point */
         float u = clampf(p->mega_beam_t / 0.4f, 0, 1);
         float mx=muzzle.x, my=muzzle.y;
@@ -196,7 +196,7 @@ static void effects(const Game *g,const Player *p,V muzzle,float x) {
     if (a->grenade_t>0) {
         float t=1-a->grenade_t/.18f;
         float gx=lerpf(x,a->grenade_x,t),gy=lerpf(400,a->grenade_y,t)-260*t*(1-t);
-        ring(a->grenade_x,a->grenade_y,88,0xFFCC4499,2);
+        ring(a->grenade_x,a->grenade_y,88*(1.0f-0.35f*t),0xFFCC44CC,3);
         disc(gx,gy,10-4*t,0x27353AFF);
         disc(gx-2,gy-2,5-2*t,0xC2FF50FF);
     }
@@ -228,9 +228,10 @@ void weapons_draw(Game *g) {
             float yaw=clampf((p->x-x)*.00155f,-.63f,.63f);
             float pitch=.56f+clampf((280-p->y)*.00075f,-.13f,.19f)+kick*.16f;
             float roll=reload*.85f+(w==W_DUAL?side*.10f:0);
-            Pose pose={x,409+bob+reload*6+110*a->switch_t-kick*5,scale,
+            float duck_y=p->ducking ? 85.0f : 0.0f;
+            Pose pose={x,409+bob+duck_y+reload*6+110*a->switch_t-kick*5,scale,
                        cosf(yaw),sinf(yaw),cosf(pitch),sinf(pitch),cosf(roll),sinf(roll)};
-            V tip=model(&pose,w,p->color,reload,kick,a->spin);
+            V tip=model(&pose,w,p->color,reload,kick,a->spin,a->drum_step);
             if (w!=W_DUAL || j==a->hand) muzzle=tip;
         }
 #ifdef GEKKO

@@ -330,10 +330,11 @@ static void draw_rider(Game *g, Rider *r) {
     float lean = push ? 2.5f : 1.2f;
     spr_wave(id, r->x, r->y - r->z, sx, sy, r->dir, tilt, WHITE, 0, 1, lean, 0, B.t * 7 + r->wob + 1.57f, -24, -84);
     if (r->hurt > 0) spr_wave(id, r->x, r->y - r->z, sx, sy, r->dir, tilt, 0xFFFFFFB0, 1, 1, lean, 0, B.t * 7 + r->wob + 1.57f, -24, -84);
-    if (r->z > 6) { /* airborne = vulnerable */
+    if (r->z > 6) { /* airborne = 1-hit vulnerable */
         float cx, cy;
         rider_center(r, &cx, &cy);
         ring(cx, cy, 40 * sc + 4 * sinf(B.t * 14), 0xFFE040C0, 2);
+        text_c(cx, cy - 34 * sc, 0.44f, 0xFFE848FF, "AIR!");
     }
 }
 
@@ -379,12 +380,13 @@ static void begin_attack(Game *g) {
     int sesh = B.phase == 1 ? 20 : 25, slam = B.phase == 1 ? 35 : 40;
     if (roll < sesh) {
         set_state(B_SUMMON, 0.9f);
+        sound_play(SFX_WARN);
         game_popup(g, B.x, B.y - 190, 0xFFE040FF, "SKATE SESH!");
     } else if (roll < sesh + slam) {
         float px, py;
         int who = game_nearest_player(g, 320, 300, &px, &py);
         B.tx = who >= 0 ? clampf(px + frand(-60, 60), 110, 530) : frand(120, 520);
-        B.ty = frand(405, 430);
+        B.ty = frand(374, 394);
         B.fx = B.x; B.fy = B.y;
         B.slam_dmg = 0;
         game_warn(g);
@@ -654,8 +656,9 @@ static void grindz_draw_front(Game *g) {
     }
     if (B.state == B_LAUNCH || B.state == B_HANG) {
         float f = clampf(B.slam_dmg / (float)B.slam_need, 0, 1);
-        text_c(B.tx, B.ty - 70, 0.7f, 0xFFE040FF, "HIT HEAD OR WHEELS!");
-        bar(B.tx - 60, B.ty - 44, 120, 10, f, 0x60FF60FF, 0x400000FF);
+        float px = clampf(B.tx, 140, 500);
+        text_c(px, B.ty - 70, 0.7f, 0xFFE040FF, "HIT HEAD OR WHEELS!");
+        bar(px - 60, B.ty - 44, 120, 10, f, 0x60FF60FF, 0x400000FF);
     }
 }
 
@@ -700,19 +703,54 @@ static int grindz_shoot(Game *g, int player, float x, float y, float r, int powe
         rd->hurt = 0.1f;
         game_damage_boss(g, player, RIDER_HIT_DMG, x, y);
         if (rd->hp <= 0 || air) knock_off(g, rd, player, air);
-        result = HIT_WEAK;
+        result = HIT_SIDE_TARGET;
         if (r < 20) return result;
     }
     if (B.state != B_DEAD) {
+        /* Skill shot: blast the giant spare board out of Grindz's hands during B_THROW! */
+        if (B.state == B_THROW && B.dur > 0 && B.st < B.dur * 0.92f) {
+            Pose p = boss_pose();
+            float dh = deck_height(V_LONGBOARD);
+            Pose fp = p; fp.y -= dh * p.sc * p.c; fp.x += p.dir * dh * p.sc * p.s;
+            float ox, oy;
+            pp(&fp, 14, -80, &ox, &oy);
+            if (near(ox, oy, x, y, 26 + r)) {
+                game_damage_boss(g, player, 12 + 2 * power, ox, oy);
+                game_add_score(g, player, 450, ox, oy - 30, "DROPPED!");
+                sound_play_at(SFX_BLOCK, ox);
+                game_particles(g, ox, oy, 16, 0xFFE060FF, 240, 5, 220);
+                set_state(B_STUN, 1.0f);
+                return HIT_WEAK;
+            }
+        }
         float hx, hy, wx[2], wy[2];
         boss_weak(&hx, &hy, wx, wy);
         float sc = boss_scale();
-        int mult = (B.state == B_LAUNCH || B.state == B_HANG) ? 2 : 1, dmg = 0;
-        if (near(hx, hy, x, y, 9 * sc + 7 + r)) dmg += HEAD_DMG * power * mult;
+        int mult = (B.state == B_LAUNCH || B.state == B_HANG || B.state == B_BAIL || B.state == B_STUN) ? 2 : 1;
+        /* Pick single best/closest weak spot so wide blasts don't triple-dip head + both wheels */
+        int hit_head = near(hx, hy, x, y, 9 * sc + 7 + r);
+        int hit_w = -1;
+        float best_wd2 = 1e12f;
         for (int w = 0; w < 2; w++) {
-            if (B.wheel_hp[w] <= 0 || !near(wx[w], wy[w], x, y, 3.4f * sc + 9 + r)) continue;
-            dmg += WHEEL_DMG * power * mult;
+            if (B.wheel_hp[w] <= 0) continue;
+            float rr = 3.4f * sc + 9 + r;
+            float d2 = (wx[w] - x) * (wx[w] - x) + (wy[w] - y) * (wy[w] - y);
+            if (d2 < rr * rr && d2 < best_wd2) { best_wd2 = d2; hit_w = w; }
+        }
+        if (hit_head && (hit_w < 0 || ((hx - x) * (hx - x) + (hy - y) * (hy - y)) <= best_wd2)) {
+            int dmg = HEAD_DMG * power * mult;
+            game_damage_boss(g, player, dmg, hx, hy);
+            B.hurt = 0.1f;
+            if (B.state == B_LAUNCH || B.state == B_HANG) B.slam_dmg += dmg;
+            return HIT_WEAK;
+        }
+        if (hit_w >= 0) {
+            int w = hit_w;
+            int dmg = WHEEL_DMG * power * mult;
+            game_damage_boss(g, player, dmg, wx[w], wy[w]);
             B.wheel_hp[w] -= power;
+            B.hurt = 0.1f;
+            if (B.state == B_LAUNCH || B.state == B_HANG) B.slam_dmg += dmg;
             if (B.wheel_hp[w] <= 0) {
                 B.wheel_regrow[w] = 7.0f;
                 game_damage_boss(g, player, 10, wx[w], wy[w]);
@@ -723,13 +761,8 @@ static int grindz_shoot(Game *g, int player, float x, float y, float r, int powe
                 game_spark(g, wx[w], wy[w], 46);
                 game_hitstop(g, 0.06f);
                 game_rumble(g, player, 0.15f);
-                if (B.state == B_CRUISE) set_state(B_STUN, 1.2f);
+                if (B.state == B_CRUISE || B.state == B_THROW || B.state == B_SUMMON) set_state(B_STUN, 1.2f);
             }
-        }
-        if (dmg) {
-            game_damage_boss(g, player, dmg, x, y);
-            B.hurt = 0.1f;
-            if (B.state == B_LAUNCH || B.state == B_HANG) B.slam_dmg += dmg;
             return HIT_WEAK;
         }
         if (result) return result;

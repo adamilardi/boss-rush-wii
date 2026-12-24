@@ -32,7 +32,7 @@
 
 #define HY          232.0f   /* horizon y */
 #define CX          320.0f
-#define DRIVE_SPEED 13.0f    /* walking speed, world units per second */
+#define DRIVE_SPEED 21.0f    /* brisk arcade walking speed */
 #define MAX_ENEMIES 6
 
 enum { SEC1 = 0, SEC2, SEC3, SEC4, SEC_COUNT };       /* SEC4 = robot arena */
@@ -469,13 +469,7 @@ static void update_robot(Game *g, float dt) {
             game_hitstop(g, 0.1f); game_rumble(g, -1, 0.3f); game_shake(g, 10);
             game_spark(g, R.r_x, 235, 70);
             rset(RB_STUN, 2.0f);
-        } else if (u >= 1) { rset(RB_SLAM, 0.55f); }
-        break;
-    }
-    case RB_SLAM:
-        if (R.rst >= 0.55f && R.rstate == RB_SLAM) {
-            R.rstate = RB_IDLE; R.rst = 0;
-            R.r_rs = 1.0f;
+        } else if (u >= 1) {
             sound_play(SFX_SLAM);
             game_damage_team(g, DMG_SLAM, R.r_x, 400);
             game_popup(g, R.r_x, 320, 0xFF6060FF, "SLAM!");
@@ -483,6 +477,15 @@ static void update_robot(Game *g, float dt) {
             float cx, feet, rs; robot_pose(&cx, &feet, &rs);
             game_particles(g, cx, feet, 30, 0xC8B898FF, 380, 7, 500);
             game_fx(g, SPR_SPLAT_DUST, cx, feet - 6, 150, 0.6f);
+            rset(RB_SLAM, 0.55f);
+        }
+        break;
+    }
+    case RB_SLAM:
+        R.r_rs = lerpf(1.52f, 1.0f, ease(clampf(R.rst / 0.55f, 0, 1)));
+        if (R.rst >= 0.55f && R.rstate == RB_SLAM) {
+            R.rstate = RB_IDLE; R.rst = 0;
+            R.r_rs = 1.0f;
             float every[4] = {0, 2.6f, 2.2f, 1.8f};
             R.atk_timer = every[R.phase] * frand(1.0f, 1.3f);
         }
@@ -547,8 +550,15 @@ static void rail_update(Game *g, float dt) {
                 if (R.en[i].active && R.en[i].type == T_CIV && R.en[i].state != E_FLEE) {
                     R.en[i].state = E_FLEE; R.en[i].t = 0; R.en[i].ko_t = 0;
                 }
-            R.mode = R_GO; R.go_t = 1.0f;
-            game_banner(g, "GO!", 1.0f);
+            R.mode = R_GO; R.go_t = 0.65f;
+            /* Time Crisis scene-change auto-reload! */
+            for (int i = 0; i < MAX_PLAYERS; i++) {
+                if (!g->pl[i].joined) continue;
+                Weapon w = g->pl[i].guns.selected;
+                g->pl[i].guns.reload[w] = 0;
+                g->pl[i].guns.rounds[w] = (w == W_DUAL) ? 12 : (w == W_RIFLE ? 24 : w == W_SHOTGUN ? 5 : 6);
+            }
+            game_banner(g, "GO!", 0.9f);
             sound_play(SFX_BREACH);
         }
         break;
@@ -976,17 +986,20 @@ static void draw_enemy(Game *g, Enemy *e) {
         float u = e->dur > 0 ? clampf(e->t / e->dur, 0, 1) : 1;
         float wob = sinf(R.t * 13 + e->seed) * 5 * (1 - u);
         float tx = e->aim_tx + wob, ty = e->aim_ty + cosf(R.t * 11 + e->seed) * 4 * (1 - u);
-        thick_line(gun_x + 12 * s, gun_y, tx, ty, 1.6f, col_alpha(0xFF2828FF, 0.45f + 0.3f * u));
-        float rr = lerpf(30.0f, 9.0f, u);
-        ring(tx, ty, rr, col_alpha(0xFF4040FF, 0.9f), 2);
-        disc(tx, ty, 2.5f, col_alpha(0xFF4040FF, 0.9f));
+        u32 lc = u < 0.45f ? 0x60E878FF : u < 0.78f ? 0xFFE040FF
+               : (sinf(R.t * 28.0f) > 0 ? WHITE : 0xFF3830FF);
+        thick_line(gun_x + 12 * s, gun_y, tx, ty, 1.6f, col_alpha(lc, 0.45f + 0.3f * u));
+        /* Virtua Cop lock-on ring directly on the shooter */
+        float rr = lerpf(32.0f, 10.0f, u) * s;
+        ring(e->x, hy + 10 * s, rr, lc, u >= 0.78f ? 3 : 2);
         if (sinf(R.t * (10 + 20 * u)) > -0.2f)
-            text_c(e->x, hy - 30 * s, 0.85f, 0xFF4040FF, "!");
-        /* aim progress pip under the crate line */
-        bar(e->x - 16 * s, e->gy - 50 * s, 32 * s, 4, u, 0xFF4040FF, 0x400000FF);
+            text_c(e->x, hy - 30 * s, 0.85f, lc, "!");
+        bar(e->x - 16 * s, e->gy - 50 * s, 32 * s, 4, u, lc, 0x400000FF);
     }
-    if (e->type == T_CIV && e->state != E_KO && e->state != E_FLEE && e->expose > 0.4f)
-        text_c(e->x, hy - 28 * s, 0.5f, 0x7FE8FFFF, "CIVILIAN!");
+    if (e->type == T_CIV && e->state != E_KO && e->state != E_FLEE && e->expose > 0.4f) {
+        ring(e->x, hy + 14 * s, 26 * s, 0x60FF98AA, 2);
+        text_c(e->x, hy - 28 * s, 0.5f, 0x7FE8FFFF, "DON'T SHOOT!");
+    }
     if ((e->type == T_BRUTE || e->type == T_TOSSER) && e->hp < e->hp_max && e->state != E_KO)
         bar(e->x - 18 * s, hy - 24 * s, 36 * s, 4, e->hp / (float)e->hp_max, 0xFFC040FF, 0x402800FF);
     (void)fade;
@@ -1052,6 +1065,7 @@ static void draw_robot(Game *g) {
     u32 visor_c = R.rstate == RB_STUN ? 0x703828FF : 0xFF2A20FF;
     rect(u_x - 16 * rs, head_y - 6 * rs, 32 * rs, 9 * rs, visor_c);
     glow(vis_x + dead_lean, vis_y, 16 * rs, col_alpha(visor_c, 0.6f));
+    ring(vis_x + dead_lean, vis_y, 14 * rs + pulse * 2, col_alpha(0xFF8840FF, 0.8f), 2);
     rect(u_x - 10 * rs, head_y + 10 * rs, 20 * rs, 4 * rs, dark);
     thick_line(u_x + 14 * rs, head_y - 19 * rs, u_x + 22 * rs, head_y - 34 * rs, 3 * rs, dark);
     disc(u_x + 22 * rs, head_y - 35 * rs, 4 * rs, accent);
@@ -1218,6 +1232,7 @@ static int rail_shoot(Game *g, int player, float x, float y, float r, int power)
                 if (e->expose > 0.35f &&
                     (near2(hx, hy, x, y, 14 * s + cr) || near2(bx, by, x, y, 24 * s + cr))) {
                     e->state = E_FLEE; e->t = 0; e->ko_t = 0;
+                    if (player >= 0 && player < MAX_PLAYERS) { g->pl[player].streak = 0; g->pl[player].streak_t = 0; }
                     sound_play(SFX_ERROR);
                     game_damage_team(g, DMG_CIV, hx, hy);
                     game_popup(g, hx, hy - 30, 0xFF6060FF, "CIVILIAN!");
@@ -1227,6 +1242,7 @@ static int rail_shoot(Game *g, int player, float x, float y, float r, int power)
                 continue;
             }
             int blast = r >= 25.0f;
+            int floor_hp = R.robot_up ? 0 : (int)(g->boss_hp_max * 0.70f);
             /* headshot: one hit drops pistol/tosser, costs the brute double */
             if (e->expose > 0.30f && near2(hx, hy, x, y, 14 * s + 6 + r)) {
                 e->hurt = 0.14f;
@@ -1234,10 +1250,12 @@ static int rail_shoot(Game *g, int player, float x, float y, float r, int power)
                 if (e->type == T_BRUTE) {
                     int effective=(e->hp+1)/2;
                     e->hp -= 2 * power;
-                    game_damage_boss(g,player,5*(power<effective?power:effective) + (power >= 5 ? 4 : 0),hx,hy);
+                    int dd = 5*(power<effective?power:effective) + (power >= 5 ? 4 : 0);
+                    if (g->boss_hp - dd < floor_hp) dd = g->boss_hp - floor_hp;
+                    if (dd > 0) game_damage_boss(g,player,dd,hx,hy);
                     if (e->hp <= 0) ko_enemy(g, e, player, 1);
                 } else {
-                    if (power >= 5) game_damage_boss(g, player, 3, hx, hy);
+                    if (power >= 5 && g->boss_hp - 3 >= floor_hp) game_damage_boss(g, player, 3, hx, hy);
                     ko_enemy(g, e, player, 1);
                 }
                 result=HIT_SIDE_TARGET;
@@ -1252,7 +1270,9 @@ static int rail_shoot(Game *g, int player, float x, float y, float r, int power)
                 e->hp -= power;
                 e->hurt = 0.14f;
                 if (e->state == E_AIM) e->t = fmaxf(0, e->t - 0.45f);
-                game_damage_boss(g, player, 2 * effective + (power >= 5 ? 4 : 0), bx, by);
+                int dd = 2 * effective + (power >= 5 ? 4 : 0);
+                if (g->boss_hp - dd < floor_hp) dd = g->boss_hp - floor_hp;
+                if (dd > 0) game_damage_boss(g, player, dd, bx, by);
                 game_particles(g, x, y, blast ? 10 : 5, e->shirt, 200, 4, 200);
                 if (e->hp <= 0) {
                     ko_enemy(g, e, player, 0);
@@ -1277,40 +1297,57 @@ static int rail_shoot(Game *g, int player, float x, float y, float r, int power)
         float cor_x, cor_y, vis_x, vis_y, can_x[2], can_y[2];
         robot_weak(cx, feet, rs, &cor_x, &cor_y, &vis_x, &vis_y, can_x, can_y);
         float mult = (R.rstate == RB_CHARGE || R.rstate == RB_STUN) ? 2 : 1;
+        /* Evaluate distance to Core, Visor, and active Cannons so Cannon 0 never steals Core blasts! */
+        int best_part = -1; /* 0=core, 1=visor, 2=can0, 3=can1 */
+        float best_d2 = 1e12f;
+        if (near2(cor_x, cor_y, x, y, 20 * rs + 6 + r)) {
+            float d2 = (cor_x - x) * (cor_x - x) + (cor_y - y) * (cor_y - y);
+            if (R.rstate == RB_CHARGE) d2 *= 0.25f; /* strongly prioritize Core during STOP IT! charge */
+            best_d2 = d2; best_part = 0;
+        }
+        if (near2(vis_x, vis_y, x, y, 12 * rs + 6 + r)) {
+            float d2 = (vis_x - x) * (vis_x - x) + (vis_y - y) * (vis_y - y);
+            if (d2 < best_d2) { best_d2 = d2; best_part = 1; }
+        }
         for (int w = 0; w < 2; w++) {
             if (R.cannon_hp[w] <= 0) continue;
             if (near2(can_x[w], can_y[w], x, y, 15 * rs + 6 + r)) {
-                int dmg = CANNON_DMG * power;
-                game_damage_boss(g, player, dmg, can_x[w], can_y[w]);
-                R.cannon_hp[w] -= power;
-                R.hurt = 0.08f;
-                game_particles(g, x, y, 8, 0xFFC060FF, 240, 4, 200);
-                if (R.cannon_hp[w] <= 0) {
-                    R.cannon_hp[w] = 0;
-                    R.cannon_dead[w] = 9.0f;
-                    game_damage_boss(g, player, 8, can_x[w], can_y[w] - 16);
-                    game_popup(g, can_x[w], can_y[w] - 30, 0xFFB040FF, "CANNON DOWN!");
-                    sound_play(SFX_BLOCK);
-                    game_particles(g, can_x[w], can_y[w], 22, 0xFF8040FF, 300, 6, 200);
-                    game_spark(g, can_x[w], can_y[w], 50);
-                    game_hitstop(g, 0.06f);
-                    if (R.rstate == RB_TELE_VOLLEY) { rset(RB_IDLE, 0); R.atk_timer = 0.9f; }
-                }
-                return HIT_WEAK;
+                float d2 = (can_x[w] - x) * (can_x[w] - x) + (can_y[w] - y) * (can_y[w] - y);
+                if (d2 < best_d2) { best_d2 = d2; best_part = 2 + w; }
             }
         }
-        if (near2(cor_x, cor_y, x, y, 20 * rs + 6 + r)) {
+        if (best_part == 0) {
             int dmg = CORE_DMG * power * mult;
             game_damage_boss(g, player, dmg, cor_x, cor_y);
             R.hurt = 0.08f;
             if (R.rstate == RB_CHARGE) R.charge_dmg += dmg;
             return HIT_WEAK;
         }
-        if (near2(vis_x, vis_y, x, y, 12 * rs + 6 + r)) {
+        if (best_part == 1) {
             int dmg = VISOR_DMG * power * mult;
             game_damage_boss(g, player, dmg, vis_x, vis_y);
             R.hurt = 0.08f;
             if (R.rstate == RB_CHARGE) R.charge_dmg += dmg;
+            return HIT_WEAK;
+        }
+        if (best_part >= 2) {
+            int w = best_part - 2;
+            int dmg = CANNON_DMG * power;
+            game_damage_boss(g, player, dmg, can_x[w], can_y[w]);
+            R.cannon_hp[w] -= power;
+            R.hurt = 0.08f;
+            game_particles(g, x, y, 8, 0xFFC060FF, 240, 4, 200);
+            if (R.cannon_hp[w] <= 0) {
+                R.cannon_hp[w] = 0;
+                R.cannon_dead[w] = 9.0f;
+                game_damage_boss(g, player, 8, can_x[w], can_y[w] - 16);
+                game_popup(g, can_x[w], can_y[w] - 30, 0xFFB040FF, "CANNON DOWN!");
+                sound_play(SFX_BLOCK);
+                game_particles(g, can_x[w], can_y[w], 22, 0xFF8040FF, 300, 6, 200);
+                game_spark(g, can_x[w], can_y[w], 50);
+                game_hitstop(g, 0.06f);
+                if (R.rstate == RB_TELE_VOLLEY) { rset(RB_IDLE, 0); R.atk_timer = 0.9f; }
+            }
             return HIT_WEAK;
         }
         if (result == HIT_NONE &&

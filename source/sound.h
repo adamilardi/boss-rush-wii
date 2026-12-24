@@ -20,10 +20,13 @@ typedef enum {
     SFX_GAMEOVER, /* game over descending cadence */
     SFX_CROSSFIRE,/* co-op crossfire bonus chime */
     SFX_RIFLE, SFX_SCATTER, SFX_LAUNCH, SFX_BLAST, SFX_PLASMA, SFX_SPIN, SFX_VENT,
+    SFX_HEADSHOT, SFX_DISARM, SFX_RESCUE, SFX_ACTIVE_RELOAD, SFX_SHIELD_BREAK,
+    SFX_EXPLODE, SFX_CHAIN_UP, SFX_OVERDRIVE,
     SFX_COUNT
 } Sound;
 void sound_init(void);
 void sound_play(Sound sound);
 void sound_play_at(Sound sound, float x);
+void sound_play_pitched(Sound sound, float x, float pitch);
 void sound_end(void);
 void music_update(int stage, int paused);
