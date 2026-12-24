@@ -1031,7 +1031,19 @@ static void launch_mini_ships(Game *g, int count) {
     }
 }
 
+static int check_mothership_defeat(Game *g) {
+    if (D.act != DL_MOTHERSHIP || g->boss_hp > 1) return 0;
+    for (int i = 0; i < MAX_MINISHIPS; i++) D.ships[i].active = 0;
+    sound_play(SFX_SLAM);
+    game_hitstop(g, 0.12f);
+    game_shake(g, 14);
+    game_banner(g, "MOTHERSHIP DESTROYED!", 2.0f);
+    set_act(g, DL_SHIP_EXPLODE);
+    return 1;
+}
+
 static void update_mothership(Game *g, float dt) {
+    if (check_mothership_defeat(g)) return;
     D.mt += dt;
     if (D.m_hurt > 0) D.m_hurt -= dt;
     if (D.laser_beam_t > 0) D.laser_beam_t -= dt;
@@ -1683,7 +1695,7 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
 
             if (a->type == AL_CIV) {
                 /* Don't shoot innocent NYC neighbors or the deli owners! */
-                if (r < 25) { /* avoid unfair splash from charged shots unless aimed close */
+                if (a->state != ES_BACK && r < 25) { /* avoid unfair splash or repeat hits while ducking */
                     sound_play(SFX_ERROR);
                     game_damage_team(g, 5, a->x, cy);
                     game_popup(g, a->x, cy - 24, 0xFF5050FF, "CIVILIAN!");
@@ -1749,6 +1761,7 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
         if (D.bagel_hp <= 0) {
             /* Giant Bagel purified! Heal team +25 HP and start eating celebration! */
             int heal = TEAM_HP_MAX - g->team_hp;
+            if (heal < 0) heal = 0;
             if (heal > 25) heal = 25;
             g->team_hp += heal;
             sound_play(SFX_START);
@@ -1777,7 +1790,7 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
                 deal_bar_damage(g, player, 10, 1, s->x, s->y);
             }
             hit = HIT_SIDE_TARGET;
-            if (r < 20) return hit;
+            if (r < 20) { check_mothership_defeat(g); return hit; }
         }
 
         /* 2. Check Left & Right Wing Plasma Turrets */
@@ -1797,7 +1810,7 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
             }
             deal_bar_damage(g, player, dmg, 1, tx, ty);
             hit = HIT_SIDE_TARGET;
-            if (r < 20) return hit;
+            if (r < 20) { check_mothership_defeat(g); return hit; }
         }
 
         /* 3. Check Central Super-Laser Core (Big Weak Point!) */
@@ -1826,20 +1839,13 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
             }
             deal_bar_damage(g, player, dmg, 1, cx, cy);
             hit = HIT_SIDE_TARGET;
-        } else if (fabsf(x - D.mx) < 190 + r && fabsf(y - D.my) < 42 + r) {
+        } else if (hit == HIT_NONE && fabsf(x - D.mx) < 190 + r && fabsf(y - D.my) < 42 + r) {
             /* Outer saucer hull armor */
-            return HIT_ARMOR;
+            hit = HIT_ARMOR;
         }
 
         /* Did the Mothership reach 1 HP? Trigger explosion -> final bagel party! */
-        if (g->boss_hp <= 1) {
-            for (int i = 0; i < MAX_MINISHIPS; i++) D.ships[i].active = 0;
-            sound_play(SFX_SLAM);
-            game_hitstop(g, 0.12f);
-            game_shake(g, 14);
-            game_banner(g, "MOTHERSHIP DESTROYED!", 2.0f);
-            set_act(g, DL_SHIP_EXPLODE);
-        }
+        check_mothership_defeat(g);
         return hit;
     }
 
