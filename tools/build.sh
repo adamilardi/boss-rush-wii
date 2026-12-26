@@ -26,8 +26,11 @@ cp boss-rush.dol dist/boss-rush-demo-park.dol      # bots walk Corona Park: vend
 touch source/main.c
 make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=6"
 cp boss-rush.dol dist/boss-rush-demo-bagel.dol     # bots play Forest Hills Bagel Invasion
+touch source/main.c
+make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=7"
+cp boss-rush.dol dist/boss-rush-demo-produce.dol   # bots play Hunts Point Grouch
 make clean >/dev/null
-make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=7"   # 7 = BOSS_COUNT = BOSS RUSH entry
+make EXTRA_CFLAGS="-DAUTOPLAY -DAUTOPLAY_BOSS=8"   # 8 = BOSS_COUNT = BOSS RUSH entry
 cp boss-rush.dol dist/boss-rush-demo-rush.dol
 make clean >/dev/null
 make

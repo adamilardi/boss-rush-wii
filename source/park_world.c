@@ -1,6 +1,7 @@
 #include <stdlib.h>
 #include <math.h>
 #include "park_world.h"
+#include "game.h"
 #include "art.h"
 
 /* World +Z runs South -> North along Flushing Meadows-Corona Park, +Y is up.
@@ -112,14 +113,18 @@ static inline void vertex(V p, u32 color) {
     GX_Color1u32(color);
 }
 
-static u32 apply_fog(u32 color, float zavg) {
-    float fog = (zavg - eye.z - 95.0f) * .0026f;
+static float view_depth(float x, float z) {
+    return (x - eye.x) * eye.sn + (z - eye.z) * eye.cs;
+}
+
+static u32 apply_fog(u32 color, float depth) {
+    float fog = (depth - 95.0f) * .0026f;
     if (fog > 0) color = col_lerp(color, 0xB8E4F5FF, fminf(fog, .84f));
     return color;
 }
 
 static void face(V a, V b, V c, V d, u32 color) {
-    color = apply_fog(color, (a.z + b.z + c.z + d.z) * .25f);
+    color = apply_fog(color, view_depth((a.x + b.x + c.x + d.x) * .25f, (a.z + b.z + c.z + d.z) * .25f));
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
     vertex(a, color); vertex(b, color); vertex(c, color); vertex(d, color);
     GX_End();
@@ -127,7 +132,7 @@ static void face(V a, V b, V c, V d, u32 color) {
 
 /* Vertical gradient quad: darker ground AO at bottom (a,b), warm sunlit top (c,d). */
 static void face_vgrad(V a, V b, V c, V d, u32 bot, u32 top) {
-    float zavg = (a.z + b.z + c.z + d.z) * .25f;
+    float zavg = view_depth((a.x + b.x + c.x + d.x) * .25f, (a.z + b.z + c.z + d.z) * .25f);
     bot = apply_fog(bot, zavg);
     top = apply_fog(top, zavg);
     GX_Begin(GX_QUADS, GX_VTXFMT0, 4);
@@ -147,7 +152,8 @@ static void box(float x, float y, float z, float w, float h, float d, u32 color)
     float l = x - w * .5f, r = x + w * .5f, n = z - d * .5f, f = z + d * .5f, t = y + h;
     u32 front_bot = col_lerp(color, 0x1A2B48FF, .16f);
     u32 front_top = col_lerp(color, 0xFFF7DCFF, .10f);
-    face_vgrad(P(l, y, n), P(r, y, n), P(r, t, n), P(l, t, n), front_bot, front_top);
+    float front = eye.z < z ? n : f;
+    face_vgrad(P(l, y, front), P(r, y, front), P(r, t, front), P(l, t, front), front_bot, front_top);
     face(P(l, t, n), P(r, t, n), P(r, t, f), P(l, t, f), col_lerp(color, 0xFFFBE6FF, .30f));
     float a = x < eye.x ? r : l;
     u32 side_col = col_lerp(color, 0x10254BFF, a == r ? .38f : .14f);
@@ -305,7 +311,8 @@ static int landmark_clears_tree(int i, int dir) {
 static void landscape(float time) {
     for (int i = -6; i < 55; i++) {
         float z = i * 8, f = z + 8, a = path(z), b = path(f);
-        if (f < eye.z - 10) continue;
+        /* A strip spans both sides of the path, including the orbit's side views. */
+        if (view_depth(a, z) < -12 - 180 * fabsf(eye.sn) || fabsf(z - eye.z) > 360) continue;
         int willow = (i < 6);              /* Willow Lake wetland: water on both sides */
         int meadow = (i >= 6 && i < 12);   /* Meadow Lake: wide lake on west (left) */
         int fields = (i >= 12 && i < 16);  /* Soccer fields on east (right) */
@@ -346,7 +353,7 @@ static void landscape(float time) {
                            : (fair && (i + dir) % 5 == 0) ? 0xDFB638FF
                            : ((i + dir) % 2 ? 0x419550FF : 0x6DB842FF);
                 crown(x, h - 5, z, size, leaves);
-                if (z - eye.z < 155) {
+                if (fabsf(z - eye.z) < 155) {
                     crown(x - dir * 6, h - 4, z - 4, 7, col_lerp(leaves, 0x56A540FF, .5f));
                     crown(x + dir * 5, h + 2, z + 2, 9, leaves);
                     crown(x - dir * 6, 0, z + 4, 3.2f, 0x329663FF);
@@ -684,7 +691,7 @@ static void unisphere_plaza(float x, float z, float time) {
 }
 
 static int in_landmark_range(float lz) {
-    return lz >= eye.z - 65.0f && lz <= eye.z + 340.0f;
+    return fabsf(lz - eye.z) <= 340 && view_depth(path(lz), lz) > -65 - 120 * fabsf(eye.sn);
 }
 
 static void landmarks(float time) {
@@ -784,7 +791,7 @@ static void draw_world_props(const WorldProp *props, int nprops, float time) {
     for (int i = 0; i < nprops; i++) {
         const WorldProp *p = &props[i];
         if (!p->active) continue;
-        float dz = p->wz - eye.z;
+        float dz = view_depth(p->wx, p->wz);
         if (dz < -25.0f || dz > 260.0f) continue;
         float flash = p->hit_t > 0 ? 1.0f : 0.0f;
         switch (p->kind) {
@@ -881,7 +888,7 @@ static void cover_row(int area) {
     if (!in_landmark_range(SECTOR_Z[area] + 14.0f)) return;
     for (int i = 0; i < 4; i++) {
         float z = SECTOR_Z[area] + SLOT_D[i], x = path(z) + SLOT_WX[i];
-        if (z < eye.z) continue;
+        if (view_depth(x, z) < 0) continue;
         draw_single_cover(area, x, z - 1.8f, 1.0f, 0);
     }
 }

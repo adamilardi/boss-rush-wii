@@ -57,7 +57,7 @@ static struct {
     float open, hurt;
     int weak;
     float bite_x, bite_y;
-    int bite_dmg, bite_need, bite_done;
+    int bite_dmg, bite_need, bite_done, last_bite_pl;
     float ham_timer, gey_timer, wild;
     float soak[MAX_PLAYERS];
     /* animation only */
@@ -133,6 +133,7 @@ static void plan_bite(Game *g) {
     J.bite_dmg = 0;
     J.bite_need = BITE_NEED_BASE + BITE_NEED_PER_PLAYER * (nplayers(g) - 1);
     J.bite_done = 0;
+    J.last_bite_pl = -1;
 }
 
 static void begin_attack(Game *g) {
@@ -152,7 +153,7 @@ static void begin_attack(Game *g) {
         J.combo = ph == 3 ? 1 : 0;
         set_state(S_TELE, TELE_T[ph]);
     }
-    sound_play(J.state == S_BITE ? SFX_BITE : SFX_BREACH);
+    sound_play_at(J.state == S_BITE ? SFX_BITE : SFX_BREACH, J.state == S_BITE ? J.bite_x : J.x0);
     if (J.state == S_BITE) game_warn(g);
 }
 
@@ -191,9 +192,10 @@ static void update_hammers(Game *g, float dt) {
         if (h->spitter && !h->spat && u >= h->spit_u && fighting) {
             h->spat = 1;
             float tx = frand(110, 530), ty = frand(260, 420);
+            int who = game_nearest_player(g, h->x, h->y, &tx, &ty);
             Proj *p = game_spawn_proj(g, h->x, h->y, tx, ty, SPOUT_SPEED[J.phase] * frand(0.9f, 1.1f), 70, 32, 1,
                                       DMG_SPOUT, 0x4FB8F0FF);
-            if (p) p->splat = 0xBFE4FFC0;
+            if (p) { p->target_pl = who; p->splat = 0xBFE4FFC0; }
             sound_play_at(SFX_POP, h->x);
             game_particles(g, h->x, h->y, 8, 0xBFE4FFFF, 140, 4, 100);
         }
@@ -263,7 +265,7 @@ static void update_geysers(Game *g, float dt) {
                 int p = rand() % MAX_PLAYERS, tries = 8;
                 while (!g->pl[p].joined && tries--) p = rand() % MAX_PLAYERS;
                 x = g->pl[p].joined ? clampf(g->pl[p].x + frand(-30, 30), 70, 570) : frand(100, 540);
-                sound_play(SFX_GEYSER);
+                sound_play_at(SFX_GEYSER, x);
                 first = x;
             } else {
                 do x = frand(80, 560); while (fabsf(x - first) < 140);
@@ -405,9 +407,11 @@ static void megajaw_update_logic(Game *g, float dt) {
         if (J.st < 0.6f && rand() % 2 == 0) game_particles(g, J.bite_x, POOL_Y, 2, 0xFFFFFFC0, 120, 4, 400);
         if (!J.bite_done && J.bite_dmg >= J.bite_need) {
             J.bite_done = 1;
-            game_damage_boss(g, -1, 25, J.bite_x, J.bite_y - 40);
+            game_damage_boss(g, J.last_bite_pl, 25, J.bite_x, J.bite_y - 40);
+            game_add_score(g, J.last_bite_pl, 600, J.bite_x, J.bite_y - 40, NULL);
+            game_add_overdrive(g, 16.0f);
             game_popup(g, J.bite_x, J.bite_y - 70, 0x60FF60FF, "STOPPED!");
-            sound_play(SFX_BLOCK);
+            sound_play_at(SFX_BLOCK, J.bite_x);
             splash(g, J.bite_x, J.bite_y, 30);
             game_shake(g, 8);
             game_hitstop(g, 0.1f);
@@ -416,7 +420,7 @@ static void megajaw_update_logic(Game *g, float dt) {
             set_state(S_RECOIL, 0.9f);
             J.atk_timer = 1.8f;
         } else if (J.st >= J.dur) {
-            sound_play(SFX_SLAM);
+            sound_play_at(SFX_SLAM, J.bite_x);
             game_damage_team(g, DMG_BITE, J.bite_x, J.bite_y);
             game_popup(g, J.bite_x, J.bite_y - 60, 0xFF6060FF, "CHOMP!");
             game_shake(g, 18);
@@ -632,7 +636,10 @@ static int megajaw_shoot(Game *g, int player, float x, float y, float r, int pow
         game_damage_boss(g, player, 2, h->x, h->y);
         game_particles(g, h->x, h->y, 6, 0xBFE4FFFF, 140, 4, 200);
         if (h->hp <= 0) {
+            sound_play_at(SFX_POP, h->x);
             game_damage_boss(g, player, HAM_KILL_DMG, h->x, h->y - 20);
+            game_add_score(g, player, 250, h->x, h->y - 20, NULL);
+            game_add_overdrive(g, 6.0f);
             game_popup(g, h->x, h->y - 40, 0x60FF60FF, "SPLASH!");
             splash(g, h->x, h->y, 16);
             game_spark(g, h->x, h->y, 44);
@@ -656,10 +663,14 @@ static int megajaw_shoot(Game *g, int player, float x, float y, float r, int pow
             int dmg = hit_m ? MOUTH_DMG * power : hit_e ? EYE_DMG * power : GILL_DMG * power;
             float wx = hit_m ? mx : hit_e ? ex : gx;
             float wy = hit_m ? my : hit_e ? ey : gy;
-            if (hit_m) game_popup(g, mx, my - 30, 0xFF8080FF, "CHOMP x2");
+            if (hit_m) {
+                game_popup(g, mx, my - 30, 0xFF8080FF, "MOUTH BONUS!");
+                game_add_overdrive(g, 2.5f);
+                if (power >= 2) sound_play_at(SFX_HEADSHOT, mx);
+            }
             game_damage_boss(g, player, dmg, wx, wy);
             J.hurt = 0.1f;
-            if (J.state == S_BITE) J.bite_dmg += dmg;
+            if (J.state == S_BITE) { J.bite_dmg += dmg; J.last_bite_pl = player; }
             game_particles(g, wx, wy, 8, 0xFF6060FF, 160, 4, 100);
             return HIT_WEAK;
         }

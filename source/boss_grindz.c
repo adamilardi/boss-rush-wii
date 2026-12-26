@@ -99,10 +99,11 @@ static struct {
     float st, dur, atk_timer, roar;
     float x, y, z, dir, speed;
     float fx, fy;               /* lerp from */
+    int target_pl;
     float tx, ty;               /* target (slam landing / throw aim) */
     int wheel_hp[2];
     float wheel_regrow[2], hurt, spin;
-    int slam_dmg, slam_need, throws_left;
+    int slam_dmg, slam_need, last_slam_pl, throws_left;
     float rider_timer;
     float squash, sway, vdir;    /* animation only */
     Rider r[MAX_RIDERS];
@@ -204,6 +205,11 @@ static void knock_off(Game *g, Rider *r, int player, int air) {
     r->tum_vx = -r->dir * frand(40, 90); r->vz = frand(220, 300); r->tum_rot = 0;
     r->ride_x = r->x; r->ride_y = r->y; r->ride_vx = r->dir * r->speed * 1.3f; r->ride_rot = 0;
     game_damage_boss(g, player, RIDER_KO_DMG + (air ? AIR_KO_BONUS : 0), r->x, r->y - r->z - 40);
+    if (player >= 0) {
+        sound_play_at(air ? SFX_HEADSHOT : SFX_POP, r->x);
+        game_add_score(g, player, air ? 350 : 120, r->x, r->y - r->z - 50, NULL);
+        game_add_overdrive(g, air ? 8.0f : 3.0f);
+    }
     static const char *const MSG[] = {"WIPEOUT!", "BAIL!", "FACEPLANT!", "OOF!"};
     game_popup(g, r->x, r->y - r->z - 70 * persp(r->y), air ? 0xFFE040FF : 0x60FF60FF, air ? "AIR KO!" : MSG[rand() % 4]);
     game_particles(g, r->x, r->y - r->z - 30 * persp(r->y), 6, 0xFFF080FF, 160, 4, 200);
@@ -389,6 +395,7 @@ static void begin_attack(Game *g) {
         B.ty = frand(374, 394);
         B.fx = B.x; B.fy = B.y;
         B.slam_dmg = 0;
+        B.last_slam_pl = -1;
         game_warn(g);
         B.slam_need = SLAM_NEED_BASE + SLAM_NEED_PER_PLAYER * (nplayers(g) - 1);
         set_state(B_LAUNCH, 0.8f);
@@ -396,6 +403,7 @@ static void begin_attack(Game *g) {
         B.throws_left = B.phase == 3 ? 2 : 1;
         float px, py;
         int who = game_nearest_player(g, 320, 300, &px, &py);
+        B.target_pl = who;
         B.tx = who >= 0 ? clampf(px + frand(-40, 40), 90, 550) : frand(120, 520);
         B.ty = who >= 0 ? clampf(py + frand(-30, 30), 200, 420) : frand(260, 400);
         game_warn(g);
@@ -444,10 +452,11 @@ static void grindz_update(Game *g, float dt) {
             float hx, hy, wx[2], wy[2];
             boss_weak(&hx, &hy, wx, wy);
             Proj *p = game_spawn_proj(g, hx, hy - 30, B.tx, B.ty, ITEM_SPEED[B.phase] * 1.05f, 70, 52, 4 + (nplayers(g) > 2), DMG_BIGBOARD, 0x1E5FD0FF);
-            if (p) { p->kind = PK_BIGBOARD; p->splat = 0xB0A89050; }
+            if (p) { p->target_pl = B.target_pl; p->kind = PK_BIGBOARD; p->splat = 0xB0A89050; }
             game_popup(g, hx, hy - 60, 0xFF8040FF, "HEADS UP!");
-            sound_play(SFX_BREACH);
+            sound_play_at(SFX_BREACH, hx);
             if (--B.throws_left > 0) {
+                B.target_pl = -1;
                 B.tx = clampf(B.tx + frand(-220, 220), 90, 550);
                 B.ty = frand(240, 410);
                 set_state(B_THROW, 0.55f);
@@ -475,9 +484,11 @@ static void grindz_update(Game *g, float dt) {
     case B_HANG:
         B.x = B.tx; B.y = B.ty; B.z = (B.ty - 250) + sinf(B.t * 4) * 6;
         if (B.slam_dmg >= B.slam_need) {
-            game_damage_boss(g, -1, 25, B.x, B.y - B.z - 120);
+            game_damage_boss(g, B.last_slam_pl, 25, B.x, B.y - B.z - 120);
+            game_add_score(g, B.last_slam_pl, 600, B.x, B.y - B.z - 140, NULL);
+            game_add_overdrive(g, 16.0f);
             game_popup(g, B.x, B.y - B.z - 170, 0x60FF60FF, "HE BAILED!");
-            sound_play(SFX_BLOCK);
+            sound_play_at(SFX_BLOCK, B.x);
             game_hitstop(g, 0.11f);
             game_rumble(g, -1, 0.25f);
             game_spark(g, B.x, B.y - B.z - 120, 70);
@@ -487,7 +498,7 @@ static void grindz_update(Game *g, float dt) {
     case B_DROP:
         B.z = lerpf(B.ty - 250, 0, u * u);
         if (u >= 1) {
-            sound_play(SFX_SLAM);
+            sound_play_at(SFX_SLAM, B.x);
             game_damage_team(g, DMG_SLAM, B.x, B.y - 20);
             game_popup(g, B.x, B.y - 80, 0xFF6060FF, "SLAM!");
             game_shake(g, 18);
@@ -556,6 +567,22 @@ static void draw_board(const Pose *bp, int mask, u32 col) {
     spr(SPR_GRINDZ_DECK, bp->x, bp->y, bp->sc, bp->dir, ang, col);
 }
 
+static float throw_lean(float u) {
+    return u < .8f ? -.18f * (u / .8f) : -.18f + .5f * (u - .8f) / .2f;
+}
+
+static int held_board(Pose *board) {
+    if (B.state != B_THROW || B.dur <= 0 || B.st >= B.dur * .97f) return 0;
+    float lean = throw_lean(B.st / B.dur);
+    Pose fp = boss_pose();
+    float dh = deck_height(V_LONGBOARD);
+    fp.y -= dh * fp.sc * fp.c;
+    fp.x += fp.dir * dh * fp.sc * fp.s;
+    *board = mkpose(0, 0, .08f * sinf(B.t * 10) + lean, fp.sc * 1.05f, B.dir);
+    pp(&fp, 14 + 30 * sinf(lean), -80, &board->x, &board->y);
+    return 1;
+}
+
 static void draw_grindz(Game *g) {
     (void)g;
     Pose p = boss_pose();
@@ -583,16 +610,16 @@ static void draw_grindz(Game *g) {
     float turn = clampf(fabsf(B.vdir), 0.25f, 1);
     float sx = p.sc * (1 + 0.12f * sq) * turn, sy = p.sc * (1 - 0.14f * sq);
     float lean = 0;
-    if (B.state == B_THROW) lean = u < 0.8f ? -0.18f * (u / 0.8f) : -0.18f + 0.5f * (u - 0.8f) / 0.2f;  /* rear back, then whip forward */
+    if (B.state == B_THROW) lean = throw_lean(u);  /* rear back, then whip forward */
     /* beard / cardigan / hair: rows above the hips sway (secondary motion) */
     float sway = B.state == B_CRUISE ? 2.2f : (air ? 3.5f : 1.5f);
     spr_wave(id, fp.x, fp.y, sx, sy, p.dir, ang + lean, WHITE, 0, 1, sway, 0.03f, B.t * 6, -25, -80);
     if (B.hurt > 0) spr_wave(id, fp.x, fp.y, sx, sy, p.dir, ang + lean, 0xFFFFFF90, 1, 1, sway, 0.03f, B.t * 6, -25, -80);
     if (B.roar > 0) spr_wave(id, fp.x, fp.y, sx, sy, p.dir, ang + lean, col_alpha(0xFF3020FF, 0.2f + 0.2f * sinf(B.t * 30)), 1, 1, sway, 0.03f, B.t * 6, -25, -80);
     draw_board(&bp, mask, WHITE);
-    if (B.state == B_THROW && u < 0.97f) { /* giant spare board held overhead in the painted hands */
-        Pose ob = mkpose(0, 0, 0.08f * sinf(B.t * 10) + lean, p.sc * 1.05f, B.dir);
-        pp(&fp, 14 + 30 * sinf(lean), -80, &ob.x, &ob.y);
+    Pose ob;
+    if (held_board(&ob)) {
+        ring(ob.x, ob.y, 26, 0xFFE444FF, 3);
         draw_board(&ob, 3, 0xFFD0D0FF);
     }
     if (B.state == B_SUMMON) text_c(B.x, B.y - 180, 0.8f, WHITE, "TWEEET!");
@@ -708,16 +735,16 @@ static int grindz_shoot(Game *g, int player, float x, float y, float r, int powe
     }
     if (B.state != B_DEAD) {
         /* Skill shot: blast the giant spare board out of Grindz's hands during B_THROW! */
-        if (B.state == B_THROW && B.dur > 0 && B.st < B.dur * 0.92f) {
-            Pose p = boss_pose();
-            float dh = deck_height(V_LONGBOARD);
-            Pose fp = p; fp.y -= dh * p.sc * p.c; fp.x += p.dir * dh * p.sc * p.s;
-            float ox, oy;
-            pp(&fp, 14, -80, &ox, &oy);
+        Pose ob;
+        if (held_board(&ob)) {
+            float ox = ob.x, oy = ob.y;
             if (near(ox, oy, x, y, 26 + r)) {
                 game_damage_boss(g, player, 12 + 2 * power, ox, oy);
                 game_add_score(g, player, 450, ox, oy - 30, "DROPPED!");
+                game_add_overdrive(g, 12.0f);
                 sound_play_at(SFX_BLOCK, ox);
+                game_hitstop(g, 0.06f);
+                game_rumble(g, player, 0.14f);
                 game_particles(g, ox, oy, 16, 0xFFE060FF, 240, 5, 220);
                 set_state(B_STUN, 1.0f);
                 return HIT_WEAK;
@@ -741,7 +768,7 @@ static int grindz_shoot(Game *g, int player, float x, float y, float r, int powe
             int dmg = HEAD_DMG * power * mult;
             game_damage_boss(g, player, dmg, hx, hy);
             B.hurt = 0.1f;
-            if (B.state == B_LAUNCH || B.state == B_HANG) B.slam_dmg += dmg;
+            if (B.state == B_LAUNCH || B.state == B_HANG) { B.slam_dmg += dmg; B.last_slam_pl = player; }
             return HIT_WEAK;
         }
         if (hit_w >= 0) {
@@ -750,12 +777,14 @@ static int grindz_shoot(Game *g, int player, float x, float y, float r, int powe
             game_damage_boss(g, player, dmg, wx[w], wy[w]);
             B.wheel_hp[w] -= power;
             B.hurt = 0.1f;
-            if (B.state == B_LAUNCH || B.state == B_HANG) B.slam_dmg += dmg;
+            if (B.state == B_LAUNCH || B.state == B_HANG) { B.slam_dmg += dmg; B.last_slam_pl = player; }
             if (B.wheel_hp[w] <= 0) {
                 B.wheel_regrow[w] = 7.0f;
                 game_damage_boss(g, player, 10, wx[w], wy[w]);
+                game_add_score(g, player, 350, wx[w], wy[w] - 20, NULL);
+                game_add_overdrive(g, 12.0f);
                 game_popup(g, wx[w], wy[w] - 30, 0xFFB040FF, "WOBBLE!");
-                sound_play(SFX_BLOCK);
+                sound_play_at(SFX_BLOCK, wx[w]);
                 game_particles(g, wx[w], wy[w], 10, 0xF0E6B0FF, 220, 5, 300);
                 game_particles_k(g, wx[w], wy[w], 8, 0xFFD040FF, 360, 3, 300, PK_STREAK);
                 game_spark(g, wx[w], wy[w], 46);

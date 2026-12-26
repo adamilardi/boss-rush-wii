@@ -9,6 +9,7 @@
 #include <wiiuse/wpad.h>
 #include <fat.h>
 #include "game.h"
+#include "input.h"
 #include "sound.h"
 #include "weapons.h"
 #include "park_world.h"
@@ -18,7 +19,6 @@ extern const BossDef BOSS_PARK;
 extern Mtx GXmodelView2D;
 
 static Game G;
-static const u32 PLAYER_COLORS[MAX_PLAYERS] = {0x3FA9FFFF, 0xFF4F4FFF, 0x4FE05AFF, 0xFFD030FF};
 static volatile int want_exit = 0, want_poweroff = 0;
 static float title_idle_t;   /* seconds on the title with no input (attract demo) */
 static int intro_cue;        /* 0=boss title, 1=READY..., 2=GO! */
@@ -26,17 +26,7 @@ static int intro_cue;        /* 0=boss title, 1=READY..., 2=GO! */
 static int attract_mode;     /* retail attract demo is running */
 #endif
 
-#define CHARGE_SECS 0.8f
 
-static int diff_team_hp(int d) {
-    return d == DIFF_FAMILY ? 140 : d == DIFF_ARCADE ? 80 : TEAM_HP_MAX;
-}
-static float diff_boss_hp_scale(int d) {
-    return d == DIFF_FAMILY ? 0.85f : d == DIFF_ARCADE ? 1.15f : 1.0f;
-}
-static int diff_rush_heal(int d) {
-    return d == DIFF_FAMILY ? 45 : d == DIFF_ARCADE ? 20 : 30;
-}
 static const char *diff_name(int d) {
     return d == DIFF_FAMILY ? "FAMILY" : d == DIFF_ARCADE ? "ARCADE" : "NORMAL";
 }
@@ -150,19 +140,6 @@ static void go_title(Game *g) {
     game_clear_systems(g);
 }
 
-static void join(Game *g, int i) {
-    Player *p = &g->pl[i];
-    if (p->joined) return;
-    p->joined = 1;
-    p->color = PLAYER_COLORS[i];
-    if (!p->ir_valid) { p->x = 120 + i * 130; p->y = 300; }
-    p->rumble_t = 0.15f;
-    p->join_t = 0;
-    p->mega = 1;
-    sound_play(SFX_JOIN);
-    g->num_players++;
-}
-
 static void try_start(Game *g) {
     if (g->num_players == 0) return;
     int first = g->select == BOSS_COUNT ? first_implemented_from(0) : g->select;
@@ -172,6 +149,7 @@ static void try_start(Game *g) {
     }
     g->team_hp_max = g->team_hp = diff_team_hp(g->difficulty);
     g->rush_time = 0;
+    g->emblems_mask = 0;
     g->rush_score = 0;
     g->new_record = 0;
     for (int i = 0; i < MAX_PLAYERS; i++) {
@@ -181,18 +159,6 @@ static void try_start(Game *g) {
     g->rush = g->select == BOSS_COUNT; /* only BOSS RUSH chains on to the next boss */
     sound_play(SFX_START);
     start_boss(g, first);
-}
-
-static void demo_weapon(Game *g,int i,float dt,int on_target) {
-    if (g->state!=ST_FIGHT || g->paused) return;
-    /* Stagger the loadouts so all seven weapons appear in a short demo. */
-    int step=(int)(g->fight_time/4);
-    if (g->fight_time-step*4 < dt) {
-        int target=(step+i*2)%W_COUNT;
-        int delta=target-(int)g->pl[i].guns.selected;
-        if (delta) weapons_cycle(g,i,delta);
-    }
-    weapons_bot(g,i,dt,on_target);
 }
 
 #ifndef AUTOPLAY
@@ -205,7 +171,7 @@ static float attract_tx[MAX_PLAYERS], attract_ty[MAX_PLAYERS], attract_retarget[
 static void end_attract(Game *g) {
     attract_mode = 0;
     for (int i = 0; i < MAX_PLAYERS; i++) {
-        g->pl[i].joined = 0;
+        g->pl[i].joined = g->pl[i].bot = 0;
         g->pl[i].mega = 0;
         g->pl[i].charge = 0;
         g->pl[i].mega_beam_t = 0;
@@ -216,8 +182,9 @@ static void end_attract(Game *g) {
 
 static void start_attract(Game *g) {
     attract_mode = 1;
-    join(g, 0);
-    join(g, 1);
+    input_join(g, 0);
+    input_join(g, 1);
+    g->pl[0].bot = g->pl[1].bot = 1;
     try_start(g);
     if (g->state == ST_TITLE) end_attract(g); /* nothing started (unimplemented pick) */
 }
@@ -256,7 +223,7 @@ static void attract_bots(Game *g, float dt) {
  * kept in sd:/bossrush/save.txt. All optional: no card, no save cases. */
 static const char *save_path = "sd:/bossrush/save.txt";
 static int have_sd;
-#define MAX_SAVE_BOSSES 8
+#define MAX_SAVE_BOSSES 12
 static int best_time[MAX_SAVE_BOSSES], best_score[MAX_SAVE_BOSSES], best_points[MAX_SAVE_BOSSES];
 static int rush_time_by_count[MAX_SAVE_BOSSES + 1];
 static int saved_emblems_mask;
@@ -350,12 +317,12 @@ static void finish_stage(Game *g) {
     }
     int next = g->rush ? first_implemented_from(g->rush_index + 1) : -1;
 #ifndef AUTOPLAY
-    int rec_boss = save_record_boss(g->rush_index, (int)(g->fight_time + 0.5f), team_score(g), g->score, g->emblems_mask);
+    int rec_boss = !attract_mode && save_record_boss(g->rush_index, (int)(g->fight_time + 0.5f), team_score(g), g->score, g->emblems_mask);
     if (!g->rush && rec_boss) g->new_record = 1;
 #endif
     if (next < 0) {
 #ifndef AUTOPLAY
-        if (g->rush && save_record_rush((int)(g->rush_time + 0.5f))) g->new_record = 1;
+        if (!attract_mode && g->rush && save_record_rush((int)(g->rush_time + 0.5f))) g->new_record = 1;
 #endif
         g->state = ST_WIN;
         g->state_t = 0;
@@ -375,8 +342,6 @@ static void finish_stage(Game *g) {
 }
 
 /* ------------------------------------------------------------------ input */
-
-typedef struct { u32 down, held, up; int ir_valid; float ir_x, ir_y, accel_mag; int connected; } Pad;
 
 static void read_pads(Pad pads[MAX_PLAYERS]) {
     WPAD_ScanPads();
@@ -417,7 +382,7 @@ static void autoplay(Game *g, Pad pads[MAX_PLAYERS], float dt) {
     if (g->state == ST_TITLE) {
         g->select=AUTOPLAY_BOSS;
         for (int i=0;i<bots;i++)
-            if (g->state_t>1+.6f*i && !g->pl[i].joined) join(g,i);
+            if (g->state_t>1+.6f*i && !g->pl[i].joined) input_join(g,i);
         if (g->state_t>3.5f) try_start(g);
         return;
     }
@@ -441,104 +406,6 @@ static void autoplay(Game *g, Pad pads[MAX_PLAYERS], float dt) {
     }
 }
 #endif
-
-static void smooth_ir(Player *p, float ix, float iy) {
-    if (!p->ir_had_pos) {
-        p->x = ix; p->y = iy; p->ir_had_pos = 1;
-        return;
-    }
-    float dx = ix - p->x, dy = iy - p->y;
-    float d = sqrtf(dx * dx + dy * dy);
-    /* Velocity-adaptive EMA: damp fine hand tremor while snapping fast flicks. */
-    float alpha = clampf(0.32f + (d - 6.0f) * 0.025f, 0.32f, 1.0f);
-    p->x += dx * alpha;
-    p->y += dy * alpha;
-}
-
-static void handle_players(Game *g, Pad pads[MAX_PLAYERS], float dt) {
-    for (int i = 0; i < MAX_PLAYERS; i++) {
-        Pad *pad = &pads[i];
-        Player *p = &g->pl[i];
-        p->connected = pad->connected;
-        if (pad->connected && pad->ir_valid) {
-            smooth_ir(p, pad->ir_x, pad->ir_y);
-            p->x = clampf(p->x, -view_margin, SCREEN_W + view_margin);
-            p->y = clampf(p->y, 0, SCREEN_H);
-            p->ir_valid = 1;
-            p->offscreen_t = 0;
-        } else if (pad->connected) {
-            p->ir_valid = 0;
-            p->ir_had_pos = 0;
-            p->offscreen_t += dt;
-        }
-        if (g->paused) continue;
-        if (p->fire_cd > 0) p->fire_cd -= dt;
-        if (p->flash > 0) p->flash -= dt;
-        if (p->mega_beam_t > 0) p->mega_beam_t -= dt;
-        if (p->shake_cd > 0) p->shake_cd -= dt;
-        if (p->joined) p->join_t += dt;
-        if (!pad->connected) { p->ducking = 0; continue; }
-        if ((g->state == ST_TITLE || g->state == ST_INTRO || g->state == ST_FIGHT) &&
-            (pad->down & WPAD_BUTTON_A) && !p->joined) {
-            join(g, i); /* drop-in co-op: a late player joins the fight */
-            pad->down &= ~WPAD_BUTTON_A; /* consume join press so it doesn't click a title button */
-            continue;
-        }
-        if (!p->joined) continue;
-        if (!pad->ir_valid) {
-            /* no sensor bar in view: D-pad nudges the crosshair */
-            if (g->state != ST_TITLE) {
-                if (pad->held & WPAD_BUTTON_LEFT) p->x -= 320 * dt;
-                if (pad->held & WPAD_BUTTON_RIGHT) p->x += 320 * dt;
-                if (pad->held & WPAD_BUTTON_UP) p->y -= 320 * dt;
-                if (pad->held & WPAD_BUTTON_DOWN) p->y += 320 * dt;
-            }
-        }
-        p->x = clampf(p->x, -view_margin, SCREEN_W+view_margin); p->y = clampf(p->y, 0, SCREEN_H);
-        if (g->state!=ST_FIGHT && g->state!=ST_INTRO) { p->ducking = 0; continue; }
-        if (pad->ir_valid && (pad->down & WPAD_BUTTON_LEFT)) weapons_cycle(g,i,-1);
-        else if (pad->ir_valid && (pad->down & WPAD_BUTTON_RIGHT)) weapons_cycle(g,i,1);
-        else if (pad->down & WPAD_BUTTON_2) weapons_cycle(g,i,1);
-        if (g->state!=ST_FIGHT) { p->ducking = 0; continue; }
-        Weapon w=p->guns.selected;
-        /* Time Crisis personal duck (hold D-pad Down while pointing): 2x reload & dodges targeted hits */
-        p->ducking = (pad->ir_valid && (pad->held & WPAD_BUTTON_DOWN)) ? 1 : 0;
-        /* Wii Remote wrist flick / D-pad Down tap / off-screen tap triggers manual or Active Reload */
-        int flick = (pad->accel_mag > 2.15f && p->shake_cd <= 0);
-        if (flick) p->shake_cd = 0.35f;
-        int offscreen_click = (!pad->ir_valid && p->offscreen_t > 0.12f && (pad->down & WPAD_BUTTON_A));
-        int down_tap = (pad->ir_valid && (pad->down & WPAD_BUTTON_DOWN));
-        if (p->guns.reload[w] > 0 && (flick || down_tap || (pad->down & WPAD_BUTTON_A))) {
-            weapons_try_active_reload(g, i);
-            pad->down &= ~WPAD_BUTTON_A;
-        } else if (flick || down_tap || offscreen_click) {
-            if (weapons_start_reload(g, i) && offscreen_click) pad->down &= ~WPAD_BUTTON_A;
-        }
-        int press=pad->down & WPAD_BUTTON_A;
-        int firing=press || (pad->held & WPAD_BUTTON_A);
-        if (!firing || p->ducking) p->guns.plasma=0;
-        if (pad->down & WPAD_BUTTON_1) weapons_fire(g,i,LASER);
-        else if (!p->ducking && firing && p->fire_cd<=0 && (w!=W_MEGA || press)) {
-            if (w==W_PLASMA && p->guns.reload[w]<=0)
-                p->guns.plasma=clampf(p->guns.plasma+dt/.25f,0,1);
-            weapons_fire(g,i,PRIMARY);
-        }
-        /* B: hold to charge, release for a big blast */
-        if (pad->held & WPAD_BUTTON_B) {
-            p->charge = clampf(p->charge + dt / CHARGE_SECS, 0, 1);
-            if (p->charge >= 1 && !p->charge_ready) {
-                p->charge_ready = 1; /* full charge: ding + rumble tick + burst */
-                sound_play_at(SFX_MENU, p->x);
-                game_rumble(g, i, 0.06f);
-                game_particles(g, p->x, p->y, 8, p->color, 160, 4, 0);
-            }
-        } else if (pad->up & WPAD_BUTTON_B || p->charge > 0) {
-            if (p->charge>=1) weapons_fire(g,i,CHARGED);
-            p->charge = 0;
-            p->charge_ready = 0;
-        }
-    }
-}
 
 static void update_rumble(Game *g, float dt) {
     for (int i = 0; i < MAX_PLAYERS; i++) {
@@ -576,7 +443,7 @@ static int title_bg_for(int sel) {
  * trigger and switch presses are remembered for the next live frame. Every gameplay
  * timer - attacks, projectiles, cooldowns, charge - is paused, so a freeze
  * never eats reaction time or hands out free damage. */
-static u32 buffered_buttons[MAX_PLAYERS];
+static u32 buffered_buttons[MAX_PLAYERS], buffered_release[MAX_PLAYERS];
 static float pause_arm_t; /* pause-menu restart confirm window */
 static void update_frozen(Game *g, Pad pads[MAX_PLAYERS], float dt) {
     g->hitstop -= dt;
@@ -584,9 +451,14 @@ static void update_frozen(Game *g, Pad pads[MAX_PLAYERS], float dt) {
         Pad *pad = &pads[i];
         Player *p = &g->pl[i];
         if (!pad->connected || !p->joined) continue;
-        u32 mask=WPAD_BUTTON_A|WPAD_BUTTON_1|WPAD_BUTTON_2;
-        if (pad->ir_valid) mask|=WPAD_BUTTON_LEFT|WPAD_BUTTON_RIGHT;
-        if (g->state==ST_FIGHT) buffered_buttons[i]|=pad->down & mask;
+        u32 mask=WPAD_BUTTON_A|WPAD_BUTTON_1|WPAD_BUTTON_2|WPAD_BUTTON_MINUS;
+        if (!pad->ir_valid && !p->manual_aim && (pad->held & WPAD_BUTTON_A))
+            p->suppress_a = 1;
+        if (pad->ir_valid) mask|=WPAD_BUTTON_LEFT|WPAD_BUTTON_RIGHT|WPAD_BUTTON_DOWN;
+        if (g->state==ST_FIGHT) {
+            buffered_buttons[i] |= pad->down & mask;
+            buffered_release[i] |= pad->up & WPAD_BUTTON_B;
+        }
         if (pad->ir_valid) { p->x = clampf(pad->ir_x, -view_margin, SCREEN_W+view_margin); p->y = clampf(pad->ir_y, 0, SCREEN_H); p->ir_valid = 1; }
     }
     g->shake *= powf(0.02f, dt);
@@ -600,9 +472,12 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
 #endif
     if (g->hitstop > 0 && !g->paused && g->state != ST_TITLE) { update_frozen(g, pads, dt); return; }
     for (int i = 0; i < MAX_PLAYERS; i++)
-        if (buffered_buttons[i]) {
-            if (g->state==ST_FIGHT) pads[i].down|=buffered_buttons[i];
-            buffered_buttons[i]=0;
+        if (buffered_buttons[i] || buffered_release[i]) {
+            if (g->state==ST_FIGHT && pads[i].connected) {
+                pads[i].down |= buffered_buttons[i];
+                pads[i].up |= buffered_release[i];
+            }
+            buffered_buttons[i] = buffered_release[i] = 0;
         }
     g->time += dt;
     g->state_t += dt;
@@ -704,7 +579,7 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
                 if (pt_in(px, py, 144, 214, 168, 28)) {
                     g->paused = 0; pause_arm_t = 0; sound_play(SFX_PAUSE); clicked = 1; break;
                 } else if (pt_in(px, py, 328, 214, 168, 28)) {
-                    g->paused = 0; pause_arm_t = 0; go_title(g); clicked = 1; break;
+                    g->paused = 0; pause_arm_t = 0; sound_play(SFX_MENU); go_title(g); clicked = 1; break;
                 } else if (pt_in(px, py, 144, 248, 352, 28)) {
                     if (pause_arm_t <= 0) { pause_arm_t = 3.0f; sound_play(SFX_MENU); }
                     else {
@@ -728,6 +603,7 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
             } else if (anydown & WPAD_BUTTON_PLUS) {
                 g->paused = 0;
                 pause_arm_t = 0;
+                sound_play(SFX_MENU);
                 go_title(g);
             } else if (anydown & WPAD_BUTTON_A) {
                 if (pause_arm_t <= 0) {
@@ -745,21 +621,7 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
         }
         g->fight_time += dt;
         g->boss->update(g, dt);
-        if (!g->boss_dead) { /* phase changes refill the mega laser (+1 each) */
-            float frac = boss_hp_frac(g);
-            int award = !(g->mega_phase_mask & 1) && frac <= 0.6f ? 1
-                      : !(g->mega_phase_mask & 2) && frac <= 0.25f ? 2 : 0;
-            if (award) {
-                g->mega_phase_mask |= award;
-                for (int i = 0; i < MAX_PLAYERS; i++) {
-                    Player *p = &g->pl[i];
-                    if (p->joined && p->mega < MEGA_MAX) {
-                        p->mega++;
-                        game_popup(g, p->x, p->y - 30, 0x7FE8FFFF, "+ MEGA!");
-                    }
-                }
-            }
-        }
+        game_award_mega(g);
         if (g->boss_dead) {
             g->state = ST_DEFEAT; g->state_t = 0;
             for (int i = 0; i < MAX_PROJ; i++) g->proj[i].active = 0;
@@ -781,7 +643,7 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
         g->boss->update(g, dt);
         if (rand() % 3 == 0) /* gentle confetti behind the results panel */
             game_particles(g, frand(40, 600), frand(60, 320), 10, CONF_COLORS[rand() % 4], 200, 5, 120);
-        if ((anydown & (WPAD_BUTTON_A | WPAD_BUTTON_PLUS)) && g->state_t > 1.0f) go_title(g);
+        if ((anydown & (WPAD_BUTTON_A | WPAD_BUTTON_PLUS)) && g->state_t > 1.0f) { sound_play(SFX_MENU); go_title(g); }
         break;
     }
     case ST_GAMEOVER:
@@ -790,7 +652,7 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
             for (int i = 0; i < MAX_PLAYERS; i++) {
                 Player *p = &g->pl[i];
                 if (!p->joined || !p->ir_valid || !(pads[i].down & WPAD_BUTTON_A)) continue;
-                if (pt_in(p->x, p->y, 332, 352, 224, 30)) { go_title(g); goto done_gameover; }
+                if (pt_in(p->x, p->y, 332, 352, 224, 30)) { sound_play(SFX_MENU); go_title(g); goto done_gameover; }
                 if (pt_in(p->x, p->y, 84, 352, 224, 30)) {
                     g->team_hp = game_team_hp_max(g);
                     sound_play(SFX_START);
@@ -799,7 +661,7 @@ static void update(Game *g, Pad pads[MAX_PLAYERS], float dt) {
                 }
             }
             if (anydown & WPAD_BUTTON_A) { g->team_hp = game_team_hp_max(g); sound_play(SFX_START); start_boss(g, g->rush_index); }
-            else if (anydown & WPAD_BUTTON_PLUS) go_title(g);
+            else if (anydown & WPAD_BUTTON_PLUS) { sound_play(SFX_MENU); go_title(g); }
         }
     done_gameover:
         break;
@@ -819,6 +681,8 @@ static void draw_crosshair(Game *g, int i) {
         ring(x,y,20,col_alpha(WHITE,g->calm_mode?.25f:.7f),2);
     }
     float radius=14+clampf(p->flash*42,0,4);
+    if (p->duck_anim > 0.05f && g->state == ST_FIGHT)
+        ring(x, y, radius + 9, col_alpha(0x70FFE8FF, 0.55f * p->duck_anim), 3);
     /* Distinct 4P reticle geometry so players never lose their cursor in co-op chaos */
     if (i == 0) {
         ring(x,y,radius+1,col_alpha(BLACK,a*.82f),5);
@@ -876,20 +740,20 @@ static void draw_crosshair(Game *g, int i) {
         /* Crosshair-local reload / Active Reload sweet spot / overheat / diegetic ammo */
         if (p->guns.reload[w] > 0 && arsenal[w].reload > 0) {
             float prog = clampf(1.0f - p->guns.reload[w] / arsenal[w].reload, 0, 1);
-            int in_sweet = (!p->guns.reload_fumbled && prog >= 0.52f && prog <= 0.78f);
+            int in_sweet = (!p->guns.reload_fumbled[w] && prog >= RELOAD_START && prog <= RELOAD_END);
             arc_ring(x, y, 22, prog, in_sweet ? 0xFFE848FF : 0xFFAB48FF, in_sweet ? 4.5f : 3.5f);
             /* Gold sweet-spot tick markers on the reload ring */
-            if (!p->guns.reload_fumbled) {
+            if (!p->guns.reload_fumbled[w]) {
                 for (int s = 0; s < 2; s++) {
-                    float a0 = -1.5708f + (s ? 0.78f : 0.52f) * 6.283185f;
+                    float a0 = -1.5708f + (s ? RELOAD_END : RELOAD_START) * 6.283185f;
                     thick_line(x + cosf(a0) * 18, y + sinf(a0) * 18, x + cosf(a0) * 26, y + sinf(a0) * 26, 2.5f, 0xFFE848FF);
                 }
             }
-            text_c(x, y - 34, 0.38f, in_sweet ? 0xFFE848FF : 0xFFAB48FF, in_sweet ? "ACTIVE! (A)" : "RELOAD");
+            text_c(x, y - 38, 0.51f, in_sweet ? 0xFFE848FF : 0xFFAB48FF, in_sweet ? "TAP A!" : "RELOAD");
         } else if (w == W_MINIGUN && p->guns.overheated) {
             u32 oc = !g->calm_mode && sinf(g->time * 22) > 0 ? WHITE : 0xFF4433FF;
             arc_ring(x, y, 22, p->guns.heat, oc, 3.5f);
-            text_c(x, y - 34, 0.38f, oc, "OVERHEAT");
+            text_c(x, y - 38, 0.51f, oc, "OVERHEAT");
         } else if (p->ducking) {
             text_c(x, y - 34, 0.40f, 0x70FFE8FF, "COVER (2X RELOAD)");
         } else if (p->weapon_tag_t > 0) {
@@ -971,9 +835,20 @@ static void draw_hud(Game *g) {
         rect(x-1,top_y+23,3,12,0x09162BDD);
         rect(x,top_y+23,1,12,WHITE);
     }
+    if (g->boss == &BOSS_PARK) {
+        for (int phase = 0; phase < 2; ++phase)
+            rect(left_x+10+bw*(phase ? .65f : .30f),top_y+20,5,4,0xFFE848FF);
+        int mask = saved_emblems_mask | g->emblems_mask;
+        float ey = 94.0f + pad;
+        rect(126, ey - 5, 86, 10, 0x081830C8);
+        for (int j = 0; j < 8; ++j)
+            disc(134+j*10, ey, 3, mask & (1<<j) ? 0xFFE848FF : 0x425068FF);
+    }
     u32 tc=tf>.5f ? 0x4CDEA1FF : tf>.25f ? 0xFFBB38FF : 0xFF4055FF;
     float hp_w = g->safe_area ? 158.0f : 174.0f;
     rect(left_x,bot_y,hp_w,43,panel);
+    if (g->overdrive_t > 0)
+        rect_outline(left_x, bot_y, hp_w, 43, sinf(g->time * 18) > 0 ? 0xFFE848FF : 0x70FFE8FF, 2);
     rect(left_x,bot_y,4,43,tc);
     text(left_x+12,bot_y+2,.56f,WHITE,"TEAM HP");
     text_c(left_x+hp_w-26,bot_y+2,.56f,tc,"%d",g->team_hp);
@@ -982,7 +857,8 @@ static void draw_hud(Game *g) {
     /* Shared Team Overdrive micro-gauge tucked below Team HP bar */
     float od_frac = g->overdrive_t > 0 ? clampf(g->overdrive_t / 6.0f, 0, 1) : clampf(g->overdrive / 100.0f, 0, 1);
     u32 od_col = g->overdrive_t > 0 ? (sinf(g->time * 20) > 0 ? WHITE : 0xFFE848FF) : 0x58D8FFFF;
-    bar(left_x+12,bot_y+36,hp_w-24,4,od_frac,od_col,0x142238FF);
+    text(left_x+hp_w*.52f, bot_y+5, .42f, od_col, g->overdrive_t > 0 ? "MAX!" : "OD");
+    bar(left_x+12,bot_y+36,hp_w-24,od_frac > .8f ? 6 : 4,od_frac,od_col,0x142238FF);
     if (g->heal_flash>0)
         text(left_x+12,bot_y-25,.62f,col_alpha(tc,clampf(g->heal_flash,0,1)),"+%d HP",g->heal_amount);
     /* Four fixed-size cards fit the 4:3 safe area, including rail magazines. */
@@ -1037,13 +913,18 @@ static void draw_banner(Game *g) {
 
 static void draw_title_bg(Game *g) {
     if (g->select < BOSS_COUNT && BOSS_TABLE[g->select] == &BOSS_BAKERY) {
-        bakery_draw_room();
+        bakery_draw_preview(g->time);
         rect(-view_margin, 0, SCREEN_W + 2 * view_margin, SCREEN_H, 0x18102460);
         return;
     }
     if (g->select < BOSS_COUNT && BOSS_TABLE[g->select] == &BOSS_DELI) {
-        deli_draw_preview();
+        deli_draw_preview(g->time);
         rect(-view_margin, 0, SCREEN_W + 2 * view_margin, SCREEN_H, 0x10182458);
+        return;
+    }
+    if (g->select < BOSS_COUNT && BOSS_TABLE[g->select] == &BOSS_PRODUCE) {
+        produce_draw_preview(g->time);
+        rect(-view_margin, 0, SCREEN_W + 2 * view_margin, SCREEN_H, 0x0C181450);
         return;
     }
     if (g->select < BOSS_COUNT && BOSS_TABLE[g->select] == &BOSS_MEGA_ROBOT) {
@@ -1115,17 +996,24 @@ static void draw_title(Game *g) {
     text_c(320,226,fminf(.56f,400/text_width(tag,1)),0xB8E1FFFF,"%s",tag);
     for (int i=0;i<=BOSS_COUNT;i++) {
         float x=320+(i-BOSS_COUNT*.5f)*22;
-        rect(x-8,276,16,4,i==g->select ? accent : 0x49658AFF);
+        int hov_dot = any_hover(g, x - 10, 266, 20, 22);
+        rect(x-8, hov_dot ? 274 : 276, 16, hov_dot ? 6 : 4, i==g->select ? accent : hov_dot ? WHITE : 0x49658AFF);
     }
     if (!ok) text_c(320, 250, 0.6f, 0xFF9040FF, "COMING SOON");
     else if (g->select == BOSS_COUNT && best_rush)
-        text_c(320, 248, 0.6f, 0xFFE040FF, "BEST RUSH %d:%02d", best_rush / 60, best_rush % 60);
+        text_c(320, 248, 0.56f, 0xFFE040FF, "BEST RUSH %d:%02d", best_rush / 60, best_rush % 60);
     else if (g->select < BOSS_COUNT && g->select < MAX_SAVE_BOSSES &&
-             BOSS_TABLE[g->select] == &BOSS_BAKERY && best_score[g->select])
-        text_c(320, 248, 0.6f, 0xFFE040FF, "BEST RANK %c", rank_letter(best_score[g->select]));
-    else if (g->select < BOSS_COUNT && g->select < MAX_SAVE_BOSSES && best_time[g->select])
-        text_c(320, 248, 0.6f, 0xFFE040FF, "BEST %d:%02d   RANK %c", best_time[g->select] / 60, best_time[g->select] % 60, rank_letter(best_score[g->select]));
-    else text_c(320, 250, 0.55f, 0xFFDA6AFF, "D-PAD LEFT / RIGHT TO SELECT");
+             BOSS_TABLE[g->select] == &BOSS_BAKERY && best_score[g->select]) {
+        if (best_points[g->select])
+            text_c(320, 248, 0.54f, 0xFFE040FF, "BEST RANK %c   %d PTS", rank_letter(best_score[g->select]), best_points[g->select]);
+        else
+            text_c(320, 248, 0.56f, 0xFFE040FF, "BEST RANK %c", rank_letter(best_score[g->select]));
+    } else if (g->select < BOSS_COUNT && g->select < MAX_SAVE_BOSSES && best_time[g->select]) {
+        if (best_points[g->select])
+            text_c(320, 248, 0.52f, 0xFFE040FF, "BEST %d:%02d   RANK %c   %d PTS", best_time[g->select] / 60, best_time[g->select] % 60, rank_letter(best_score[g->select]), best_points[g->select]);
+        else
+            text_c(320, 248, 0.56f, 0xFFE040FF, "BEST %d:%02d   RANK %c", best_time[g->select] / 60, best_time[g->select] % 60, rank_letter(best_score[g->select]));
+    } else text_c(320, 250, 0.55f, 0xFFDA6AFF, "D-PAD LEFT / RIGHT TO SELECT");
 
     /* player slots */
     for (int i = 0; i < MAX_PLAYERS; i++) {
@@ -1153,7 +1041,9 @@ static void draw_title(Game *g) {
     rect(148,389,344,33,0x03091CFF);
     grad_rect(148,386,344,33,hov_start ? 0xFFF3A8FF : 0xFFE875FF,hov_start ? 0xFFC845FF : 0xFFAB25FF);
     if (hov_start) rect_outline(148, 386, 344, 33, WHITE, 2);
-    text_c(320,390,.75f+.025f*pulse,0x0A1C39FF,g->num_players ? "PRESS + OR CLICK START" : "PRESS A TO JOIN");
+    const char *cta = g->num_players ? "PRESS + OR CLICK START" : "PRESS A TO JOIN";
+    float ctaz = fminf(0.72f + 0.02f * pulse, 320.0f / text_width(cta, 1));
+    text_c(320, 402 - 16 * ctaz, ctaz, 0x0A1C39FF, "%s", cta);
 
     u32 dc = diff_color(g->difficulty);
     int hov_diff = any_hover(g, 502, 386, 114, 34);
@@ -1195,12 +1085,15 @@ static void draw_results(Game *g, int won) {
         text_c(320, 94 + oy, 1.65f, col_alpha(0xFF5050FF, fa), "GAME OVER");
         text_c(320, 152 + oy, subz, col_alpha(WHITE, fa), "%s   /   TRY AGAIN", g->boss->name);
     }
+    int defender = -1, most_saves = 0;
     int mvp = -1, best = -1, total_dmg = 0, tot_shots = 0, tot_hits = 0;
     for (int i = 0; i < MAX_PLAYERS; i++) {
         if (!g->pl[i].joined) continue;
         int pd = rush_win ? g->pl[i].rush_damage : g->pl[i].damage;
         int ps = rush_win ? g->pl[i].rush_shots : g->pl[i].shots;
         int ph = rush_win ? g->pl[i].rush_hits : g->pl[i].hits;
+        int saves = rush_win ? g->pl[i].rush_saves : g->pl[i].saves;
+        if (saves > most_saves) { most_saves = saves; defender = i; }
         if (pd > best) { best = pd; mvp = i; }
         total_dmg += pd;
         tot_shots += ps;
@@ -1226,8 +1119,11 @@ static void draw_results(Game *g, int won) {
         text_c(col[1],y,.66f,ink,"%d",pd);
         text_c(col[2],y,.66f,ink,"%d%%",acc);
         text_c(col[3],y,.66f,ink,"%d",pv);
-        if (won && i==mvp && g->num_players>1)
-            text_c(532,y+2,.54f,col_alpha(0xFFDA55FF,fa),"MVP");
+        if (won && g->num_players > 1) {
+            const char *award = i == mvp ? "MVP" : i == defender ? "GUARD" :
+                !rush_win && p->rescues ? "RESCUE" : !rush_win && p->props_broken ? "WRECKER" : "";
+            text_c(523,y+2,.44f,col_alpha(0xFFDA55FF,fa),"%s",award);
+        }
         row++;
     }
     int hp_pct = g->team_hp * 100 / game_team_hp_max(g);
@@ -1249,8 +1145,9 @@ static void draw_results(Game *g, int won) {
         u32 pc = col_alpha(0xFFE040FF, 0.75f + 0.25f * pulse);
         if (won) {
             int hov = any_hover(g, 160, 350, 320, 32);
-            if (hov) rect_outline(160, 350 + oy, 320, 32, WHITE, 2);
-            text_c(320, 354 + oy, 0.72f, hov ? WHITE : pc, "PRESS A FOR TITLE");
+            rect(160, 350 + oy, 320, 32, col_alpha(hov ? 0x264B80FF : 0x10223CFF, fa));
+            rect_outline(160, 350 + oy, 320, 32, col_alpha(hov ? WHITE : 0xFFE040FF, fa), 2);
+            text_c(320, 355 + oy, 0.68f, hov ? WHITE : pc, "PRESS A FOR TITLE");
         } else {
             int h_retry = any_hover(g, 84, 352, 224, 30);
             int h_title = any_hover(g, 332, 352, 224, 30);
@@ -1297,7 +1194,11 @@ static void draw(Game *g) {
     draw_banner(g);
     if (g->state == ST_INTRO && g->boss->tagline) {
         float a = clampf(g->state_t * 2, 0, 1) * clampf((3.0f - g->state_t) * 2, 0, 1);
-        text_c(320, 342, 0.61f, col_alpha(0xFFE040FF, a * 0.95f), "%s", g->boss->tagline);
+        float tz = fminf(0.58f, 540.0f / fmaxf(1, text_width(g->boss->tagline, 1)));
+        float tw = text_width(g->boss->tagline, tz) + 32.0f;
+        rect(320 - tw * 0.5f, 338, tw, 28, col_alpha(0x061428D8, a));
+        rect_outline(320 - tw * 0.5f, 338, tw, 28, col_alpha(0xFFE040FF, a * 0.75f), 2);
+        text_c(320, 352 - 16 * tz, tz, col_alpha(0xFFE040FF, a * 0.95f), "%s", g->boss->tagline);
     }
 #ifndef AUTOPLAY
     if (attract_mode)
@@ -1386,6 +1287,9 @@ int main(int argc, char **argv) {
     } else if (argc > 1 && (strcmp(argv[1], "bagel-invasion") == 0 || strcmp(argv[1], "forest-hills") == 0)) {
         for (int i = 0; i < BOSS_COUNT; i++)
             if (BOSS_TABLE[i] == &BOSS_DELI) { G.select = i; break; }
+    } else if (argc > 1 && (strcmp(argv[1], "hunts-point") == 0 || strcmp(argv[1], "produce") == 0 || strcmp(argv[1], "oscar") == 0)) {
+        for (int i = 0; i < BOSS_COUNT; i++)
+            if (BOSS_TABLE[i] == &BOSS_PRODUCE) { G.select = i; break; }
     }
     go_title(&G);
 

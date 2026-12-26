@@ -218,6 +218,8 @@ void weapons_draw(Game *g) {
         float reload=a->reload[w]>0 ? sinf(3.14159f*a->reload[w]/arsenal[w].reload) : 0;
         float scale=g->num_players<=1?1.46f:g->num_players==2?1.23f:1.03f;
         V muzzle={0};
+        int supercharged = a->gold_mag[w] > 0 || g->overdrive_t > 0;
+        u32 stripe = supercharged ? col_lerp(p->color, 0xFFE848FF, 0.72f) : p->color;
 #ifdef GEKKO
         GX_SetZMode(GX_TRUE,GX_LEQUAL,GX_TRUE);
 #endif
@@ -228,15 +230,17 @@ void weapons_draw(Game *g) {
             float yaw=clampf((p->x-x)*.00155f,-.63f,.63f);
             float pitch=.56f+clampf((280-p->y)*.00075f,-.13f,.19f)+kick*.16f;
             float roll=reload*.85f+(w==W_DUAL?side*.10f:0);
-            float duck_y=p->ducking ? 85.0f : 0.0f;
+            float duck_y=p->duck_anim * 85.0f;
             Pose pose={x,409+bob+duck_y+reload*6+110*a->switch_t-kick*5,scale,
                        cosf(yaw),sinf(yaw),cosf(pitch),sinf(pitch),cosf(roll),sinf(roll)};
-            V tip=model(&pose,w,p->color,reload,kick,a->spin,a->drum_step);
+            V tip=model(&pose,w,stripe,reload,kick,a->spin,a->drum_step);
             if (w!=W_DUAL || j==a->hand) muzzle=tip;
         }
 #ifdef GEKKO
         GX_SetZMode(GX_FALSE,GX_LEQUAL,GX_FALSE);
 #endif
+        if (supercharged && !p->ducking)
+            glow(muzzle.x,muzzle.y,18,col_alpha(0xFFE848FF,0.34f+0.12f*sinf(g->time*12)));
         if (w==W_MINIGUN && a->heat>.35f)
             glow(muzzle.x,muzzle.y,26,col_alpha(0xFF4A18FF,a->heat*.8f));
         effects(g,p,muzzle,origin);

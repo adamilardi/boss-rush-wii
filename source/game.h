@@ -45,6 +45,7 @@ typedef struct BossDef {
      * Return 0 if nothing is targetable right now. */
     int (*demo_target)(Game *g, int which, float *x, float *y);
     int rail; /* the starting pistols use magazines on rail stages */
+    int (*interact)(Game *g,int player,float x,float y,int pressed);
     int (*pickup)(Game *g,int player,float x,float y);
     /* Optional: custom look for projectiles with kind > 0 (thrown boards...). */
     void (*draw_proj)(Game *g, const Proj *p);
@@ -59,8 +60,11 @@ extern const int BOSS_COUNT;
 extern const BossDef BOSS_MEGA_ROBOT;
 extern const BossDef BOSS_BAKERY;
 void bakery_draw_room(void);
+void bakery_draw_preview(float t);
 extern const BossDef BOSS_DELI;
-void deli_draw_preview(void);
+void deli_draw_preview(float t);
+extern const BossDef BOSS_PRODUCE;
+void produce_draw_preview(float t);
 void rail_draw_title_preview(Game *g);
 
 /* Difficulty levels (DIFF_NORMAL == 0 so zero-init keeps normal balance). */
@@ -69,7 +73,8 @@ enum { DIFF_NORMAL = 0, DIFF_FAMILY = 1, DIFF_ARCADE = 2 };
 typedef enum { W_DUAL, W_RIFLE, W_SHOTGUN, W_GRENADE, W_PLASMA, W_MINIGUN, W_MEGA, W_COUNT } Weapon;
 typedef struct {
     Weapon selected, fired;
-    int rounds[W_COUNT], gold_mag[W_COUNT], hand, reload_fumbled, drum_step;
+    int rounds[W_COUNT], gold_mag[W_COUNT], reload_fumbled[W_COUNT];
+    int hand, grenade_power, drum_step;
     float reload[W_COUNT], heat, spin, switch_t, plasma, recoil;
     float aim_x, aim_y, grenade_t, grenade_x, grenade_y, blast;
     int overheated, fired_gold;
@@ -79,7 +84,8 @@ typedef struct {
 
 typedef struct {
     int joined;
-    int connected;
+    int connected, bot, manual_aim, suppress_a;
+    float disconnected_t;
     u32 color;
     float x, y;          /* crosshair position */
     int ir_valid;
@@ -99,6 +105,7 @@ typedef struct {
     u16 rumble_mask;     /* 60Hz PWM patterned rumble bitmask */
     float rumble_step;
     int ducking;         /* personal Time Crisis cover (dodges player-targeted shots) */
+    float duck_anim;     /* 0..1 smoothed cover drop for first-person gun & HUD */
     float offscreen_t;   /* seconds pointed off-screen (arcade off-screen reload) */
     float shake_cd;      /* debounce for Wii Remote wrist-flick reload */
     int damage;          /* damage dealt this fight */
@@ -138,7 +145,7 @@ typedef struct {
 typedef struct {
     float x, y, t;
     u32 color;
-    char msg[16];
+    char msg[40];
 } Popup;
 
 typedef struct {
@@ -181,12 +188,14 @@ struct Game {
     float hitstop;         /* > 0: the fight is frozen for a few frames (impact) */
     float hitstop_cd;      /* min gap between freezes */
     float warn_cd, hit_cd; /* sound-effect throttles (danger alarm, hit tick) */
+    float last_hit_x, last_hit_y;
     int last_hit_player;   /* co-op CROSSFIRE tracking */
     float last_hit_t;
     float crossfire_cd;
     int heal_amount;
     float heal_flash;      /* BOSS RUSH heal-up between bosses */
     int mega_phase_mask;   /* bits: 1 = +mega at 60% HP paid, 2 = +mega at 25% paid */
+    int trigger_damage; /* per-trigger stage damage budget */
     int score, rush_score; /* arcade score (scaled by team chain) */
     int chain;             /* decaying team combo chain */
     float chain_t;
@@ -206,6 +215,10 @@ struct Game {
 
 /* Helpers bosses may call */
 float frand(float a, float b);
+int diff_team_hp(int d);
+float diff_boss_hp_scale(int d);
+int diff_rush_heal(int d);
+void game_award_mega(Game *g);
 float clampf(float v, float a, float b);
 float lerpf(float a, float b, float t);
 float boss_hp_frac(Game *g);

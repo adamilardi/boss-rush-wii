@@ -13,6 +13,7 @@ Up to 4 players point their Wii Remotes at the TV and shoot giant bosses togethe
 | **Corona Park Crawl** - fight on the move from Meadow Lake through Queens Zoo and the New York Hall of Science to Megajaw at the Unisphere | playable |
 | **Pizza Panic** - play as bakers, defeat runaway pizzas for food, then face Jumbo Pepperoni | playable |
 | **Bagel Invasion** - Forest Hills, Queens NYC deli rescue: fight aliens on Austin Street while sparing civilians, rescue the deli owners, order any bagel, battle the giant poisoned bagel (attacks depend on your order!), and defeat the Independence Day alien mothership | playable |
+| **Hunts Point Grouch** - Oscar the Grouch at the Hunts Point Terminal Produce Market in the Bronx, flinging tomatoes, corn, broccoli, carrots, eggplants, cabbages, pineapples, and giant watermelons from his trash can | playable |
 | **BOSS RUSH** - every boss in the order above, with 30 team HP restored between bosses | playable |
 
 Pick one on the title screen with D-pad left/right. Each encounter has a boss definition
@@ -62,9 +63,11 @@ The game follows the Wii aspect setting at startup. Press **2** on the title scr
 | Point | Move your crosshair (P1 blue, P2 red, P3 green, P4 yellow) |
 | A | Join on the title screen, or drop into a fight in progress. In a fight, hold to fire or tap once for the laser |
 | B (hold, release) | Charge a big blast (about 0.8 s). It hits everything in a wide circle for 6x damage |
-| 1 | Mega laser: a huge BFG-style beam with a wide blast and bonus damage on weak points. Limited shots: you start each boss with 1 (max 2 carried) and earn +1 each time the boss crosses 60% and 25% HP. Cyan pips on your player panel show your shots. It will not fire (or spend a shot) while your current weapon is reloading or overheated. Careful around civilians in the rail levels: the wide blast can hit them too |
+| 1 | Mega laser: a huge BFG-style beam with a wide blast and bonus damage on weak points. Limited shots: you start each boss with 1 (max 2 carried) and earn +1 each time the boss crosses 60% and 25% HP. Cyan pips on your player panel show your shots. It works during a reload or overheat. Overdrive still spends laser charges. Careful around civilians in the rail levels: the wide blast can hit them too |
 | D-pad left/right | Pick a stage on the title screen. During play, switch weapons while pointing at the screen |
-| D-pad (no pointer) | If the sensor bar can't see your remote, the D-pad nudges the crosshair |
+| D-pad Down (pointing) | Tap to reload. Hold to duck targeted shots and double reload speed. Team hazards still hit. |
+| Wrist flick or off-screen A | Reload manually. Point away for at least 0.12 seconds before tapping A, then release A before firing again. |
+| D-pad (no pointer) | Move the crosshair to enable manual aiming and shooting until the pointer returns. |
 | 2 | Switch aspect ratio on the title screen. Cycle weapons during combat, including when the pointer is lost |
 | + | Start (title), back to title (game over) |
 | - | Pause / resume. In pause: **2** toggles calm mode (less flashing, shake and hit-stop), **A** twice restarts the current boss at its starting team HP, **+** back to title |
@@ -75,7 +78,7 @@ then anyone presses +.
 
 ## Weapons
 
-Each player starts each encounter with dual pistols and can immediately switch to any of the
+Players start with dual pistols and carry their weapon selection between Boss Rush stages. Switch to any of the
 seven weapons. Your panel shows the equipped weapon, remaining rounds or heat, and the cyan
 laser charges. Magazines refill automatically, even while you use another weapon.
 
@@ -89,8 +92,17 @@ laser charges. Magazines refill automatically, even while you use another weapon
 | Minigun | Hold A for rapid fire. Let go between bursts to cool the barrels. Overheating locks the gun until the meter drains. |
 | Mega laser | Tap A while equipped or press 1 with another weapon. Both use the same limited charges. |
 
-Shoot a glowing supply case in Corona Park to equip its weapon and refill the magazine, cool
-the minigun or gain one laser charge. Each case goes to the first player who shoots it.
+During a reload, tap A when the ring turns gold (45–85% progress) to finish early
+and earn a gold magazine. Missing the window locks out another attempt on that gun
+until its reload finishes. The minigun earns bonus damage at 60–92% heat.
+
+In Corona Park, tap A on a sign to vote once per fork. An overclock case equips
+the shooter and refills teammates’ selected guns. Other cases restore up to 15 team HP,
+grant a Mega charge to each player or award bonus points. The eight dots below
+the route tracker show collected emblems across saved runs and the current run.
+During a bite, two different players can hit the eye and mouth within 0.45 seconds
+to trigger Sync Break.
+
 Watch the civilian markers when firing pellets, explosives and piercing blasts.
 
 Run `tools/test-weapons.sh` to check firing, reloads, overheating, pickups, switching and
@@ -110,7 +122,7 @@ Select **BAGEL INVASION** after Pizza Panic (or launch directly with `wiiload bo
 
 * **Opening story cutscene:** Aliens descend on **Forest Hills, Queens (NYC)** because they love the taste of New York bagels, take over **Forest Hills Bagel & Deli**, and kidnap the owners.
 * **Walk to the deli (Austin Street):** Fight alien grunts, lobbers, and armored brutes popping from behind NYC cabs, mailboxes, and deli signs — while sparing normal Forest Hills **civilians** (shooting one costs 5 team HP). Clear the block, walk up to the storefront, and break inside!
-* **Inside the deli & bagel menu:** Clear the alien squad guarding the kidnapped deli owners, then **point and shoot to order any bagel you like**:
+* **Inside the deli & bagel menu:** Clear the alien squad guarding the kidnapped deli owners, then **point and tap A to order a bagel**:
   * **Everything** — shoots rapid-fire **seed barrages** (sesame, poppy, garlic).
   * **Plain** — flings globs of **cream cheese schmear & golden butter pats**.
   * **Blueberry** — launches high-arcing **blueberry bombs**.
@@ -202,7 +214,7 @@ point and shoot.
   the robot a little, so the drive-up is already chipping its HP bar.
 * **Civilians** sometimes wave from behind cover ("CIVILIAN!"). Shooting one costs the team 5 HP - hold fire.
 * The starting **dual pistols** have a 12-round magazine per player. The bars on your player panel turn amber for the last three shots.
-  When the magazine empties, a progress bar fills during the 0.75-second automatic reload.
+  When the magazine empties, a progress bar fills during the 0.60-second automatic reload.
   Charged B blasts still work and hit a wide circle.
 * **The Mega Robot** waits at the end of the avenue, the one fully code-drawn backdrop (street, buildings and skyline). Weak points: the glowing chest **CORE** and the red
   **VISOR**; its shoulder **CANNONS** (orange rings, HP bars) can be shot off - they rebuild after 9 s.
@@ -296,10 +308,23 @@ only way to check pointer feel, rumble, audio levels on a TV, 480i/480p output, 
 
 ### Balance simulator (no Wii or emulator needed)
 
-`tools/sim.sh <boss index> <seeds> [bots]` compiles the game logic natively (tools/sim has stand-ins for libogc/GRRLIB),
-runs the same autoplay bots at faster than real time, and prints win rate, fight time, team HP left, and how the team
-got hurt. Example: `tools/sim.sh 1 100 2` is Megajaw with 2 bots over 100 random seeds. It matches Dolphin (the Kraken
-takes about 30 s in both).
+`tools/sim.sh <boss index> <seeds> [bots] [difficulty]` runs native autoplay with
+one to four bots. Use 0 for Normal, 1 for Family or 2 for Arcade. Stage 4 is
+Corona Park and 7 runs Boss Rush. The simulator reports win rate, fight length,
+HP remaining and Overdrive uptime. It exits with status 2 if any seed loses or
+times out. Graphics, Wii Remote hardware and audio timing require separate checks.
+
+Run `tools/check-wii.sh` with devkitPro installed to run host regressions and build
+retail and four-player Corona Park DOLs in `dist/`. Before release, verify the
+following on a Wii.
+
+- Let attract mode finish a stage and confirm the records file is unchanged.
+- Check all four cursors, reload prompts, player panels and the full Unisphere
+  orbit in 4:3 and widescreen. Include a PAL display where available.
+- Disconnect and reconnect a remote, try off-screen reloads and manual D-pad aim,
+  then check a co-op rescue and a fork vote.
+- Finish Boss Rush, listening for missing warnings or broken music loops during
+  stage changes, pause and resume.
 
 Note: pressing HOME inside Dolphin shows an "unknown instruction" error. That's expected when you boot a .dol
 directly, because there is no Homebrew Channel to return to. On the real Wii, `exit(0)` goes back to the HBC.

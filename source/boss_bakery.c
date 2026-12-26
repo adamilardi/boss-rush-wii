@@ -20,7 +20,7 @@ static const float BATCH_START[BATCHES + 1] = {0, 9, 18, 30, 40};
 
 typedef struct {
     float x, y, home_x, home_y, radius, attack, hurt;
-    int hp, hp_max, pepperoni;
+    int hp, hp_max, pepperoni, staggered;
 } Pizza;
 
 static struct {
@@ -146,13 +146,20 @@ void bakery_draw_room(void) {
     ellipse(466, 242, 5, 4, 0xBB5467FF);
 }
 
+void bakery_draw_preview(float t) {
+    bakery_draw_room();
+    float ember = 0.5f + 0.5f * sinf(t * 5.2f);
+    glow(CX, 248, 54 + 12 * ember, col_alpha(0xFF8838FF, 0.35f + 0.2f * ember));
+    draw_pie(CX + sinf(t * 1.4f) * 34.0f, 304.0f + cosf(t * 2.3f) * 8.0f, 44.0f, sinf(t * 2.0f) * 0.25f, 1, 0);
+}
+
 static void bakery_init(Game *g) {
     memset(&B, 0, sizeof B);
     B.batch = -1;
     game_banner(g, "PIZZA PANIC - 60 SECONDS!", 3.0f);
 }
 
-static void collect_slice(Game *g, float x, float y) {
+static void collect_slice(Game *g, int player, float x, float y) {
     int cap = game_team_hp_max(g);
     int max_heal = g->difficulty == DIFF_ARCADE ? 2 : g->difficulty == DIFF_FAMILY ? 6 : 4;
     int healed = cap - g->team_hp;
@@ -164,6 +171,8 @@ static void collect_slice(Game *g, float x, float y) {
     B.slice_t = 0.75f;
     B.slice_x = x;
     B.slice_y = y;
+    game_add_score(g, player, 100, x, y, NULL);
+    game_add_overdrive(g, 3.0f);
     char msg[16];
     if (healed > 0) snprintf(msg, sizeof msg, "SLICE +%d HP", healed);
     else snprintf(msg, sizeof msg, "+1 SLICE");
@@ -182,6 +191,7 @@ static void spawn_pizza(Game *g, int slot, int count) {
     p->pepperoni = (slot + B.batch) % 2;
     p->radius = (p->pepperoni ? 34 : 29) - (tornado ? 3 : 0);
     p->hp = p->hp_max = 2 + p->pepperoni + (g->num_players - 1) / 2 + (g->num_players >= 3);
+    p->staggered = 0;
     p->attack = 1.45f + slot * (tornado ? 0.37f : 0.32f);
     p->hurt = 0;
 }
@@ -212,7 +222,7 @@ static void start_next_batch(Game *g) {
 
 static void toss_topping(Game *g, float x, float y, float offset, int jumbo) {
     float tx = frand(130, 510), ty = frand(246, 390);
-    game_nearest_player(g, x, y, &tx, &ty);
+    int who = game_nearest_player(g, x, y, &tx, &ty);
     tx = clampf(tx + offset, 46, 594);
     ty = clampf(ty, 160, 410);
     int hard = g->num_players >= 3;
@@ -221,6 +231,7 @@ static void toss_topping(Game *g, float x, float y, float offset, int jumbo) {
     Proj *p = game_spawn_proj(g, x, y, tx, ty, (jumbo ? 0.88f : 0.75f) + (hard ? 0.12f : 0),
                               36, jumbo ? 25 : 20, hard && jumbo ? 2 : 1, damage, 0xD44738FF);
     if (p) {
+        p->target_pl = offset == 0 ? who : -1;
         p->kind = TOPPING;
         p->splat = 0xD9844BB0;
     }
@@ -296,6 +307,7 @@ static void bakery_update(Game *g, float dt) {
         if (before > 0.6f && p->attack <= 0.6f) game_warn(g);
         if (p->attack <= 0) {
             toss_topping(g, p->x, p->y, 0, 0);
+            p->staggered = 0;
             p->attack = B.batch >= TORNADO_BATCH ? frand(2.4f, 3.3f) : frand(1.85f, 2.55f);
             if (g->num_players == 1) p->attack += 1.4f;
             if (hard) p->attack += 0.35f;
@@ -373,12 +385,16 @@ static void bakery_draw_front(Game *g) {
     text(49 + pad, 78 + pad, 0.52f, 0xFFF0CDFF, "SLICES %d", B.slices);
     int seconds = (int)ceilf(fmaxf(0, STAGE_SECONDS - g->fight_time - 0.002f));
     rect(516 - pad, 73 + pad, 105, 29, 0x492534ED);
+    if (seconds <= 10 && g->state == ST_FIGHT) {
+        u32 tc = !g->calm_mode && sinf(B.time * 14) > 0 ? 0xFFE848FF : 0xFF4838FF;
+        rect_outline(516 - pad, 73 + pad, 105, 29, tc, 2);
+    }
     text_c(568 - pad, 78 + pad, 0.58f, seconds <= 10 ? 0xFF806FFF : WHITE, "%d:%02d", seconds / 60, seconds % 60);
     if (B.batch >= 0 && B.batch < BATCHES)
         text_c(CX, 76 + pad, 0.54f, WHITE, B.batch < TORNADO_BATCH ? "BATCH %d/%d" : "TORNADO - BATCH %d/%d",
                B.batch + 1, BATCHES);
     if (B.jumbo_served && g->state == ST_FIGHT)
-        text_c(CX, 76 + pad, 0.57f, 0xFFE860FF, "BONUS SLICE RUSH!");
+        text_c(CX, 76 + pad, 0.57f, 0xFFE860FF, "BONUS RUSH   %d PTS", g->score);
     if (B.slice_t > 0)
         draw_slice(B.slice_x, B.slice_y - 14 - (0.75f - B.slice_t) * 54, 18);
 }
@@ -395,13 +411,13 @@ static int bakery_shoot(Game *g, int player, float x, float y, float r, int powe
         if (p->hp <= 0 || !shot_touches(x, y, p->x, p->y, p->radius + r)) continue;
         p->hurt = 0.12f;
         p->hp -= power;
-        if (p->attack < 0.6f) p->attack += 0.35f; /* reactive windup stagger! */
+        if (p->attack < 0.6f && !p->staggered) { p->attack += 0.35f; p->staggered = 1; } /* reactive windup stagger! */
         if (p->hp <= 0) {
             if (B.batch < BATCHES) {
                 int progress = g->boss_hp - (int)(g->boss_hp_max * 0.58f);
                 game_damage_boss(g, player, progress < PIZZA_PROGRESS ? progress : PIZZA_PROGRESS, p->x, p->y);
             }
-            collect_slice(g, p->x, p->y);
+            collect_slice(g, player, p->x, p->y);
         }
         hit = HIT_SIDE_TARGET;
         if (r < 20) return hit;
@@ -409,23 +425,32 @@ static int bakery_shoot(Game *g, int player, float x, float y, float r, int powe
     if (B.batch == BATCHES && !B.jumbo_served && shot_touches(x, y, B.jumbo_x, B.jumbo_y, JUMBO_RADIUS + r)) {
         int center = shot_touches(x, y, B.jumbo_x, B.jumbo_y, JUMBO_RADIUS * 0.37f + r);
         int damage = (center ? 9 : 4) * power;
-        if (r < MEGA_RADIUS && damage > 42) damage = 42; /* prevent 2-shotting Jumbo with heavy splash */
+        if (r < MEGA_RADIUS) {
+            if (damage > 42 - g->trigger_damage) damage = 42 - g->trigger_damage;
+            if (damage <= 0) return hit;
+            g->trigger_damage += damage;
+        } /* prevent 2-shotting Jumbo with heavy splash */
         if (r >= MEGA_RADIUS) {
             damage += MEGA_BONUS_DMG;
             game_popup(g, B.jumbo_x, B.jumbo_y - 44, 0x7FE8FFFF, "MEGA!");
             game_shake(g, 8);
         } else if (center) {
             game_particles_k(g, x, y, 6, 0xFFE860FF, 220, 4, 80, PK_STAR);
-            if (power >= 2) game_popup(g, x, y - 28, 0xFFE860FF, "BULLSEYE!");
+            if (power >= 2) {
+                sound_play_at(SFX_HEADSHOT, x);
+                game_popup(g, x, y - 28, 0xFFE860FF, "BULLSEYE!");
+            }
         }
         B.jumbo_hurt = 0.12f;
         if (damage >= g->boss_hp) {
             damage = g->boss_hp - 1;
             B.jumbo_served = 1;
-            sound_play(SFX_BLOCK);
+            sound_play_at(SFX_BLOCK, B.jumbo_x);
+            game_add_score(g, player, 800, B.jumbo_x, B.jumbo_y - 30, NULL);
+            game_add_overdrive(g, 20.0f);
             game_hitstop(g, 0.1f);
             game_particles(g, B.jumbo_x, B.jumbo_y, 34, 0xFFE868FF, 320, 7, 180);
-            collect_slice(g, B.jumbo_x, B.jumbo_y);
+            collect_slice(g, player, B.jumbo_x, B.jumbo_y);
             game_banner(g, "JUMBO DOWN! BONUS SLICE RUSH!", 1.4f);
         }
         game_damage_boss(g, player, damage, B.jumbo_x, B.jumbo_y);

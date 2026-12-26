@@ -125,10 +125,12 @@ static void start_attack(Game *g, int i, int kind) {
 }
 
 static void tentacle_blocked(Game *g, int i, int player) {
-    sound_play(SFX_BLOCK);
     Tentacle *t = &K.ten[i];
+    sound_play_at(SFX_BLOCK, t->tx);
     int attacking = (t->state == T_WINDUP || t->state == T_STRIKE);
     game_damage_boss(g, player, attacking ? 15 : 10, t->tx, t->ty);
+    game_add_score(g, player, attacking ? 400 : 250, t->tx, t->ty - 30, NULL);
+    game_add_overdrive(g, attacking ? 14.0f : 8.0f);
     game_popup(g, t->tx, t->ty - 30, 0x60FF60FF, attacking ? "BLOCKED!" : "SNAP!");
     game_particles(g, t->tx, t->ty, 18, 0xC8FF50FF, 280, 6, 250);
     game_particles_k(g, t->tx, t->ty, 12, 0xF0FFB0FF, 420, 4, 200, PK_STREAK);
@@ -211,8 +213,9 @@ static void update_tentacle_logic(Game *g, int i, float dt) {
         }
         if (u >= 1) {
             int dmg = t->kind == ATK_SLAM ? DMG_SLAM : DMG_SWEEP;
-            sound_play(SFX_SLAM);
-            game_damage_team(g, dmg, clampf(t->tx, 60, 580), t->ty);
+            float sx = clampf(t->tx, 60, 580);
+            sound_play_at(SFX_SLAM, sx);
+            game_damage_team(g, dmg, sx, t->ty);
             game_particles(g, clampf(t->tx, 20, 620), t->ty + 10, 16, 0xBFE8FFFF, 320, 6, 500);
             game_spray(g, clampf(t->tx, 20, 620), t->ty + 10, 22, WHITE, 520, 60, PK_DROP);
             game_fx(g, SPR_SPLASH, clampf(t->tx, 40, 600), t->ty + 30, t->kind == ATK_SLAM ? 120 : 90, 0.5f);
@@ -286,7 +289,10 @@ static void kraken_update(Game *g, float dt) {
         sound_play(SFX_ROAR);
         K.lightning = 0.4f;
         for (int e = 0; e < 2; e++) {
-            K.eye[e].hp_max = 14 + phase * 3;
+            int new_max = 14 + phase * 3;
+            if (K.eye[e].hp_max > 0)
+                K.eye[e].hp = (K.eye[e].hp * new_max + K.eye[e].hp_max - 1) / K.eye[e].hp_max;
+            K.eye[e].hp_max = new_max;
             if (K.eye[e].closed > 0) { K.eye[e].closed = 0; K.eye[e].hp = K.eye[e].hp_max; }
         }
     }
@@ -316,8 +322,11 @@ static void kraken_update(Game *g, float dt) {
         int n = INK_VOLLEY[K.phase] + (num_players(g) >= 3 ? 1 : 0);
         for (int k = 0; k < n; k++) {
             float tx = n == 1 ? frand(120, 520) : 90 + (460.0f / (n - 1)) * k + frand(-30, 30);
-            game_spawn_proj(g, K.x + frand(-10, 10), K.y + 78, tx, frand(300, 430), INK_SPEED[K.phase] * frand(0.9f, 1.1f),
+            float ty = frand(300, 430);
+            int who = k == n / 2 ? game_nearest_player(g, K.x, K.y, &tx, &ty) : -1;
+            Proj *p = game_spawn_proj(g, K.x + frand(-10, 10), K.y + 78, tx, ty, INK_SPEED[K.phase] * frand(0.9f, 1.1f),
                             90, 34, K.phase >= 3 ? 2 : 1, DMG_INK, 0x4A1A6AFF);
+            if (p) p->target_pl = who;
         }
         K.ink_timer = INK_EVERY[K.phase] * speed_up * frand(0.85f, 1.15f);
     }
@@ -392,6 +401,7 @@ static void kraken_draw_boss(Game *g) {
         float u = (0.5f - K.ink_timer) / 0.5f;
         glow(K.x, K.y + 78, 22 + 18 * u, 0xA848FF90);
         ring(K.x, K.y + 78, 30 - 12 * u, 0xFF80FFFF, 3);
+        text_c(K.x, K.y + 42, 0.52f, 0xFFB0FFFF, "!");
     }
 }
 
@@ -423,6 +433,7 @@ static void draw_warning(Game *g, Tentacle *t) {
             thick_line(ax, 395, ax + dir * 26, 412, 6, c);
             thick_line(ax, 429, ax + dir * 26, 412, 6, c);
         }
+        text_c(320, 388, 0.62f, WHITE, "SWEEP! SHOOT TIP");
     }
 }
 
@@ -495,7 +506,7 @@ static void kraken_draw_front(Game *g) {
 
 static int kraken_shoot(Game *g, int player, float x, float y, float r, int power) {
     /* Risk-reward beak ink-spit cancel! */
-    if (K.ink_timer > 0 && K.ink_timer < 0.45f && K.roar <= 0) {
+    if (K.ink_timer > 0 && K.ink_timer < 0.5f && K.roar <= 0) {
         float bx = K.x, by = K.y + 78, rr = 26 + r;
         if ((bx - x) * (bx - x) + (by - y) * (by - y) < rr * rr) {
             K.ink_timer = INK_EVERY[K.phase];
@@ -503,6 +514,8 @@ static int kraken_shoot(Game *g, int player, float x, float y, float r, int powe
             sound_play_at(SFX_BLOCK, bx);
             game_damage_boss(g, player, 10 + 2 * power, bx, by);
             game_add_score(g, player, 400, bx, by - 26, "GAGGED!");
+            game_add_overdrive(g, 12.0f);
+            game_hitstop(g, 0.06f);
             game_particles(g, bx, by, 14, 0xA848FFFF, 240, 5, 200);
             return HIT_WEAK;
         }
@@ -544,7 +557,10 @@ static int kraken_shoot(Game *g, int player, float x, float y, float r, int powe
         ey->hurt = 0.12f;
         if (ey->hp <= 0) {
             ey->closed = K.phase >= 3 ? 3.0f : 4.0f;
+            sound_play_at(SFX_BLOCK, ex);
             game_damage_boss(g, player, 10, ex, eyy - 20);
+            game_add_score(g, player, 350, ex, eyy - 30, NULL);
+            game_add_overdrive(g, 12.0f);
             game_popup(g, ex, eyy - 50, 0xFFE040FF, "OUCH!");
             game_particles(g, ex, eyy, 16, 0xFFFFFFFF, 220, 5, 200);
             game_particles_k(g, ex, eyy, 10, 0xFFE040FF, 380, 4, 150, PK_STREAK);

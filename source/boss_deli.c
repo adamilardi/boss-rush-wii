@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "game.h"
+#include "weapons.h"
 #include "sound.h"
 
 #define CX 320.0f
@@ -179,6 +180,10 @@ static void set_act(Game *g, int next) {
         next == DL_EAT_BAGEL || next == DL_SHIP_ARRIVE || next == DL_SHIP_EXPLODE ||
         next == DL_FINALE_EAT) {
         clear_proj(g);
+    }
+    if (next == DL_DELI_FIGHT || next == DL_BAGEL_BOSS || next == DL_MOTHERSHIP) {
+        for (int i = 0; i < MAX_PLAYERS; i++)
+            if (g->pl[i].joined) weapons_refill(&g->pl[i]);
     }
 }
 
@@ -526,14 +531,16 @@ static void draw_forest_hills_street(float walk_z, int night_sky, float t) {
 }
 
 /* Title preview backdrop for Bagel Invasion */
-void deli_draw_preview(void) {
-    draw_forest_hills_street(0.45f, 1, 0.0f);
+void deli_draw_preview(float t) {
+    draw_forest_hills_street(0.45f, 1, t);
     /* Hovering alien saucer beaming the deli */
-    guVector beam[4] = {{CX - 28, 108, 0}, {CX + 28, 108, 0}, {CX + 96, 260, 0}, {CX - 96, 260, 0}};
-    u32 bc[4] = {0x52FF6860, 0x52FF6860, 0x52FF6814, 0x52FF6814};
+    float ux = CX + sinf(t * 1.4f) * 26.0f;
+    float pulse = 0.75f + 0.25f * sinf(t * 5.0f);
+    guVector beam[4] = {{ux - 28, 108, 0}, {ux + 28, 108, 0}, {CX + 96, 260, 0}, {CX - 96, 260, 0}};
+    u32 bc[4] = {col_alpha(0x52FF6860, pulse), col_alpha(0x52FF6860, pulse), 0x52FF6814, 0x52FF6814};
     GRRLIB_NGoneFilled(beam, bc, 4);
-    draw_mini_ufo(CX, 98, 2.2f, 0, 0);
-    draw_bagel_art(CX, 308, 46, BAGEL_EVERYTHING, 1, 0.2f, 0);
+    draw_mini_ufo(ux, 98 + sinf(t * 2.5f) * 4.0f, 2.2f, 0, t);
+    draw_bagel_art(CX, 308 + sinf(t * 2.0f) * 5.0f, 46, BAGEL_EVERYTHING, 1, 0.2f * sinf(t * 1.6f), 0);
 }
 
 static void draw_deli_interior(float t) {
@@ -749,20 +756,20 @@ static void spawn_alien(Game *g, int is_deli, int type, int slot) {
 
 static void alien_fire(Game *g, Alien *a) {
     float tx = frand(120, 520), ty = frand(220, 390);
-    game_nearest_player(g, a->x, a->gy - 40, &tx, &ty);
+    int who = game_nearest_player(g, a->x, a->gy - 40, &tx, &ty);
     float sx = a->x + 22 * a->scale, sy = a->gy - 48 * a->scale;
     int dmg_scale = g->num_players == 1 ? 1 : 0;
     if (a->type == AL_GRUNT) {
         Proj *p = game_spawn_proj(g, sx, sy, tx, ty, 0.56f, 24, 22, 1, 4 - dmg_scale, 0x58FF58FF);
-        if (p) { p->kind = PROJ_PLASMA; p->splat = 0x48E848C0; }
+        if (p) { p->target_pl = who; p->kind = PROJ_PLASMA; p->splat = 0x48E848C0; }
     } else if (a->type == AL_LOBBER) {
         Proj *p = game_spawn_proj(g, sx, sy - 10, tx, ty, 0.48f, 130, 26, 2, 6 - dmg_scale, 0xA858FFFF);
-        if (p) { p->kind = PROJ_GOO; p->splat = 0x8048D8C0; }
+        if (p) { p->target_pl = who; p->kind = PROJ_GOO; p->splat = 0x8048D8C0; }
     } else if (a->type == AL_BRUTE) {
         for (int k = -1; k <= 1; k++) {
             Proj *p = game_spawn_proj(g, sx, sy, clampf(tx + k * 70, 50, 590), ty,
                                       0.50f, 32, 22, 1, 5 - dmg_scale, 0x58FF58FF);
-            if (p) { p->kind = PROJ_PLASMA; p->splat = 0x48E848C0; }
+            if (p) { p->target_pl = k ? -1 : who; p->kind = PROJ_PLASMA; p->splat = 0x48E848C0; }
         }
     }
 }
@@ -866,7 +873,7 @@ static void start_bagel_boss(Game *g) {
 
 static void bagel_fire_order_attack(Game *g) {
     float px = CX, py = 320;
-    game_nearest_player(g, D.bx, D.by, &px, &py);
+    int who = game_nearest_player(g, D.bx, D.by, &px, &py);
     int fast = D.b_phase2;
     int dmg_adj = g->num_players == 1 ? -1 : 0;
 
@@ -878,7 +885,7 @@ static void bagel_fire_order_attack(Game *g) {
             Proj *p = game_spawn_proj(g, D.bx + off * 0.2f, D.by,
                                       clampf(px + off, 48, 592), clampf(py + frand(-25, 25), 180, 410),
                                       0.72f + (fast ? 0.10f : 0), 34, 19, 1, 5 + dmg_adj, 0xF5E0A8FF);
-            if (p) { p->kind = PROJ_SEED; p->splat = 0xC8A060B0; }
+            if (p) { p->target_pl = i == count / 2 ? who : -1; p->kind = PROJ_SEED; p->splat = 0xC8A060B0; }
         }
         game_popup(g, D.bx, D.by - 88, 0xFFE698FF, "SEED BARRAGE!");
     } else if (D.bagel_type == BAGEL_PLAIN) {
@@ -893,6 +900,7 @@ static void bagel_fire_order_attack(Game *g) {
                                       butter ? 1 : 2, (butter ? 6 : 7) + dmg_adj,
                                       butter ? 0xFFE858FF : 0xFFFDF0FF);
             if (p) {
+                p->target_pl = i == count / 2 ? who : -1;
                 p->kind = butter ? PROJ_BUTTER : PROJ_CREAM;
                 p->splat = butter ? 0xFFE050C0 : 0xF8F4E8C0;
             }
@@ -906,7 +914,7 @@ static void bagel_fire_order_attack(Game *g) {
             Proj *p = game_spawn_proj(g, D.bx, D.by - 20,
                                       clampf(px + off, 50, 590), clampf(py + frand(-20, 20), 190, 405),
                                       0.60f + (fast ? 0.08f : 0), 140, 24, 1, 6 + dmg_adj, 0x6248D8FF);
-            if (p) { p->kind = PROJ_BERRY; p->splat = 0x6A38C8C8; }
+            if (p) { p->target_pl = i == count / 2 ? who : -1; p->kind = PROJ_BERRY; p->splat = 0x6A38C8C8; }
         }
         game_popup(g, D.bx, D.by - 88, 0xB898FFFF, "BERRY BOMBS!");
     } else {
@@ -921,6 +929,7 @@ static void bagel_fire_order_attack(Game *g) {
                                       cheese ? 27 : 21, cheese ? 2 : 1, (cheese ? 7 : 5) + dmg_adj,
                                       cheese ? 0xFF9C20FF : 0x36C840FF);
             if (p) {
+                p->target_pl = cheese ? who : -1;
                 p->kind = cheese ? PROJ_CHEESE : PROJ_JALAPENO;
                 p->splat = cheese ? 0xFFA028C0 : 0x40C848B8;
             }
@@ -1085,11 +1094,11 @@ static void update_mothership(Game *g, float dt) {
         if (prev > 0.65f && s->attack <= 0.65f) game_warn(g);
         if (s->attack <= 0) {
             float px = frand(100, 540), py = frand(260, 400);
-            game_nearest_player(g, s->x, s->y, &px, &py);
+            int who = game_nearest_player(g, s->x, s->y, &px, &py);
             Proj *p = game_spawn_proj(g, s->x, s->y + 8, px, py,
                                       0.68f + (D.m_overdrive ? 0.10f : 0),
                                       16, 20, 1, g->num_players == 1 ? 3 : 5, 0x60FF68FF);
-            if (p) { p->kind = PROJ_SHIP_BOLT; p->splat = 0x50FF70B0; }
+            if (p) { p->target_pl = who; p->kind = PROJ_SHIP_BOLT; p->splat = 0x50FF70B0; }
             s->attack = frand(1.8f, 2.7f) + (g->num_players == 1 ? 0.9f : 0);
         }
     }
@@ -1111,7 +1120,7 @@ static void update_mothership(Game *g, float dt) {
 
         if (D.m_atk <= 0) {
             float px = CX, py = 340;
-            game_nearest_player(g, D.mx, D.my, &px, &py);
+            int who = game_nearest_player(g, D.mx, D.my, &px, &py);
             for (int i = 0; i < 2; i++) {
                 if (D.turret_dead[i] > 0) continue;
                 float sx = D.mx + (i == 0 ? -136 : 136), sy = D.my + 26;
@@ -1122,7 +1131,7 @@ static void update_mothership(Game *g, float dt) {
                                               clampf(px + spread, 50, 590), py,
                                               0.68f + (D.m_overdrive ? 0.08f : 0),
                                               20, 22, 1, g->num_players == 1 ? 4 : 6, 0x48FF88FF);
-                    if (p) { p->kind = PROJ_SHIP_BOLT; p->splat = 0x48FF88B0; }
+                    if (p) { p->target_pl = k ? -1 : who; p->kind = PROJ_SHIP_BOLT; p->splat = 0x48FF88B0; }
                 }
             }
             D.m_atk = (D.m_overdrive ? 1.45f : 1.95f) + (g->num_players == 1 ? 0.65f : 0);
@@ -1346,7 +1355,7 @@ static void deli_draw_back(Game *g) {
 static void draw_mothership_body(Game *g) {
     float x = D.mx, y = D.my;
     if (D.act == DL_SHIP_ARRIVE) {
-        float u = ease(D.act_t / 2.8f);
+        float u = ease(D.act_t / 2.0f);
         x = CX;
         y = lerpf(-95.0f, 148.0f, u);
     } else if (D.act == DL_SHIP_EXPLODE) {
@@ -1525,7 +1534,7 @@ static void deli_draw_boss(Game *g) {
             rect_outline(x0, CARD_Y + lift, CARD_W, CARD_H, hovered ? 0xFFE848FF : 0xA8C898FF, hovered ? 4 : 2);
             draw_bagel_art(x0 + CARD_W * 0.5f, CARD_Y + 56 + lift, 34, i, 0, D.time * 0.6f + i, 0);
             text_c(x0 + CARD_W * 0.5f, CARD_Y + 100 + lift, 0.46f, 0xFFE868FF, "%s", BAGEL_NAME[i]);
-            text_c(x0 + CARD_W * 0.5f, CARD_Y + 123 + lift, 0.34f, WHITE, "%s", BAGEL_SUB[i]);
+            text_c(x0 + CARD_W * 0.5f, CARD_Y + 123 + lift, 0.42f, WHITE, "%s", BAGEL_SUB[i]);
         }
         break;
     }
@@ -1594,6 +1603,20 @@ static void draw_top_pill(const Game *g, const char *msg, u32 color) {
     text_c(CX, y + 4, 0.46f, color, "%s", msg);
 }
 
+static void draw_skip_btn(const Game *g) {
+    if (g->state != ST_FIGHT) return;
+    float pad = g->safe_area ? 12.0f : 0.0f;
+    float sx = 522.0f - pad, sy = 62.0f + pad;
+    int hov = 0;
+    for (int i = 0; i < MAX_PLAYERS; i++)
+        if (g->pl[i].joined && g->pl[i].ir_valid &&
+            g->pl[i].x >= sx - 6 && g->pl[i].x <= sx + 104 &&
+            g->pl[i].y >= sy - 4 && g->pl[i].y <= sy + 30) hov = 1;
+    rect(sx, sy, 98, 26, hov ? 0x264B80E0 : 0x000000A8);
+    rect_outline(sx, sy, 98, 26, hov ? WHITE : 0xFFE040FF, 2);
+    text_c(sx + 49, sy + 5, 0.42f, hov ? WHITE : 0xFFE040FF, "SKIP >>");
+}
+
 static void deli_draw_front(Game *g) {
     /* Story captions & phase banners */
     if (D.act == DL_CUT_INTRO) {
@@ -1607,13 +1630,7 @@ static void deli_draw_front(Game *g) {
             draw_caption_box(g, "RESCUE MISSION!",
                              "FIGHT TO THE DELI - SPARE THE CIVILIANS!", 1.0f);
         }
-        if (g->state == ST_FIGHT) {
-            float pad = g->safe_area ? 12.0f : 0.0f;
-            float sx = 522.0f - pad, sy = 62.0f + pad;
-            rect(sx, sy, 98, 26, 0x000000A8);
-            rect_outline(sx, sy, 98, 26, 0xFFE040FF, 2);
-            text_c(sx + 49, sy + 5, 0.42f, 0xFFE040FF, "SKIP >>");
-        }
+        draw_skip_btn(g);
         return;
     }
 
@@ -1635,6 +1652,7 @@ static void deli_draw_front(Game *g) {
         } else {
             draw_caption_box(g, "DELI OWNER:", "OH NO! THE ALIENS POISONED THE BAGEL!", 1.0f);
         }
+        draw_skip_btn(g);
         return;
     }
 
@@ -1643,26 +1661,14 @@ static void deli_draw_front(Game *g) {
         if (g->heal_amount > 0) snprintf(hdr, sizeof hdr, "BAGEL SAVED! (+%d TEAM HP)", g->heal_amount);
         else strcpy(hdr, "BAGEL SAVED! (FULL HP!)");
         draw_caption_box(g, hdr, "YUM! EVERYONE EATS THE DELICIOUS BAGEL!", 1.0f);
-        if (g->state == ST_FIGHT) {
-            float pad = g->safe_area ? 12.0f : 0.0f;
-            float sx = 522.0f - pad, sy = 62.0f + pad;
-            rect(sx, sy, 98, 26, 0x000000A8);
-            rect_outline(sx, sy, 98, 26, 0xFFE040FF, 2);
-            text_c(sx + 49, sy + 5, 0.42f, 0xFFE040FF, "SKIP >>");
-        }
+        draw_skip_btn(g);
         return;
     }
 
     if (D.act == DL_SHIP_ARRIVE) {
         draw_caption_box(g, "WAIT A SECOND... LOOK UP!",
                          "THE ALIEN MOTHERSHIP IS IN THE SKY!", 1.0f);
-        if (g->state == ST_FIGHT) {
-            float pad = g->safe_area ? 12.0f : 0.0f;
-            float sx = 522.0f - pad, sy = 62.0f + pad;
-            rect(sx, sy, 98, 26, 0x000000A8);
-            rect_outline(sx, sy, 98, 26, 0xFFE040FF, 2);
-            text_c(sx + 49, sy + 5, 0.42f, 0xFFE040FF, "SKIP >>");
-        }
+        draw_skip_btn(g);
         return;
     }
 
@@ -1693,28 +1699,31 @@ static void deli_draw_front(Game *g) {
  * Shooting & Hit Detection
  * -------------------------------------------------------------------------- */
 
-static int deli_shoot(Game *g, int player, float x, float y, float r, int power) {
+static int deli_interact(Game *g, int player, float x, float y, int pressed) {
+    int menu = D.act == DL_ORDER_MENU || D.act == DL_CUT_INTRO ||
+               D.act == DL_POISON_CUT || D.act == DL_EAT_BAGEL || D.act == DL_SHIP_ARRIVE;
+    if (!menu || !pressed) return menu;
     /* Optional skip button during cutscenes */
     float pad = g->safe_area ? 12.0f : 0.0f;
     float sx = 522.0f - pad, sy = 62.0f + pad;
     if (x >= sx - 6 && x <= sx + 104 && y >= sy - 4 && y <= sy + 30) {
         if (D.act == DL_CUT_INTRO && D.act_t < 4.6f) {
-            D.act_t = 4.6f; sound_play(SFX_MENU); return HIT_SIDE_TARGET;
+            D.act_t = 4.6f; sound_play(SFX_MENU); return 1;
         }
         if (D.act == DL_POISON_CUT && D.act_t < 3.8f) {
-            D.act_t = 3.8f; sound_play(SFX_MENU); return HIT_SIDE_TARGET;
+            D.act_t = 3.8f; sound_play(SFX_MENU); return 1;
         }
         if (D.act == DL_EAT_BAGEL && D.act_t < 2.4f) {
-            D.act_t = 2.4f; sound_play(SFX_MENU); return HIT_SIDE_TARGET;
+            D.act_t = 2.4f; sound_play(SFX_MENU); return 1;
         }
         if (D.act == DL_SHIP_ARRIVE && D.act_t < 2.1f) {
-            D.act_t = 2.1f; sound_play(SFX_MENU); return HIT_SIDE_TARGET;
+            D.act_t = 2.1f; sound_play(SFX_MENU); return 1;
         }
     }
 
     /* Shoot-to-Order Bagel Menu (0.45s grace period + exact crosshair hit test prevents grenade mis-orders) */
     if (D.act == DL_ORDER_MENU) {
-        if (D.act_t < 0.45f) return HIT_NONE;
+        if (D.act_t < 0.45f) return 1;
         for (int i = 0; i < BAGEL_COUNT; i++) {
             float x0 = card_x(i);
             if (x >= x0 && x <= x0 + CARD_W && y >= CARD_Y && y <= CARD_Y + CARD_H) {
@@ -1723,12 +1732,17 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
                 game_popup(g, x0 + CARD_W * 0.5f, CARD_Y + 40, 0xFFE848FF, "ORDERED!");
                 game_particles(g, x0 + CARD_W * 0.5f, CARD_Y + 70, 20, 0xFFE868FF, 220, 6, 160);
                 set_act(g, DL_POISON_CUT);
-                return HIT_SIDE_TARGET;
+                return 1;
             }
         }
-        return HIT_NONE;
+        return 1;
     }
 
+    return 1;
+}
+
+static int deli_shoot(Game *g, int player, float x, float y, float r, int power) {
+    if (deli_interact(g, player, x, y, 0)) return HIT_NONE;
     /* Street & Deli Alien Waves (plus civilian penalty) */
     if (D.act == DL_STREET_STOP || D.act == DL_DELI_FIGHT) {
         int hit = HIT_NONE;
@@ -1742,7 +1756,8 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
             if (a->type == AL_CIV) {
                 /* Don't shoot innocent NYC neighbors or the deli owners! */
                 if (a->state != ES_BACK && r < 25) { /* avoid unfair splash or repeat hits while ducking */
-                    sound_play(SFX_ERROR);
+                    if (player >= 0 && player < MAX_PLAYERS) { g->pl[player].streak = 0; g->pl[player].streak_t = 0; }
+                    sound_play_at(SFX_ERROR, a->x);
                     game_damage_team(g, 5, a->x, cy);
                     game_popup(g, a->x, cy - 24, 0xFF5050FF, "CIVILIAN!");
                     a->state = ES_BACK; a->t = 0; a->dur = 0.25f;
@@ -1757,11 +1772,15 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
             if (a->hp <= 0) {
                 a->state = ES_KO;
                 a->ko_t = 0;
-                sound_play(SFX_POP);
+                sound_play_at(headshot ? SFX_HEADSHOT : SFX_POP, cx);
+                if (headshot && player >= 0 && player < MAX_PLAYERS) g->pl[player].headshots++;
                 int bar_dmg = (a->type == AL_BRUTE ? 10 : (a->type == AL_LOBBER ? 7 : 5)) + (headshot ? 3 : 0);
                 deal_bar_damage(g, player, bar_dmg, D.bagel_floor_hp, cx, cy);
+                game_add_score(g, player, headshot ? 300 : 120, cx, cy - 26, NULL);
+                game_add_overdrive(g, headshot ? 8.0f : 3.5f);
                 game_popup(g, cx, cy - 26, headshot ? 0xFFE040FF : 0x60FF70FF, headshot ? "HEADSHOT!" : "ZAPPED!");
                 game_particles(g, cx, cy, 14, 0x68FF68FF, 220, 5, 220);
+                if (headshot) game_hitstop(g, 0.04f);
             }
             hit = HIT_SIDE_TARGET;
             if (r < 20) return hit;
@@ -1791,7 +1810,9 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
                 D.bstate = BG_STUN;
                 D.bt = 0;
                 D.bagel_hp -= 24;
-                sound_play(SFX_BLOCK);
+                sound_play_at(SFX_BLOCK, D.bx);
+                game_add_score(g, player, 500, D.bx, D.by - 50, NULL);
+                game_add_overdrive(g, 14.0f);
                 game_hitstop(g, 0.08f);
                 game_popup(g, D.bx, D.by - 88, 0x70FF88FF, "BLOCKED!");
                 game_particles(g, D.bx, D.by, 24, 0xFFE860FF, 280, 6, 180);
@@ -1834,7 +1855,9 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
             s->hp -= power;
             if (s->hp <= 0) {
                 s->active = 0;
-                sound_play(SFX_POP);
+                sound_play_at(SFX_POP, s->x);
+                game_add_score(g, player, 250, s->x, s->y - 20, NULL);
+                game_add_overdrive(g, 6.0f);
                 game_popup(g, s->x, s->y - 22, 0x70FF88FF, "UFO DOWN!");
                 game_particles(g, s->x, s->y, 18, 0xFFA838FF, 260, 6, 160);
                 deal_bar_damage(g, player, 10, 1, s->x, s->y);
@@ -1875,7 +1898,9 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
                     D.mstate = MS_STUN;
                     D.mt = 0;
                     dmg += 28;
-                    sound_play(SFX_BLOCK);
+                    sound_play_at(SFX_BLOCK, cx);
+                    game_add_score(g, player, 700, cx, cy - 30, NULL);
+                    game_add_overdrive(g, 18.0f);
                     game_hitstop(g, 0.10f);
                     game_shake(g, 12);
                     game_popup(g, cx, cy - 42, 0x70FFE8FF, "LASER STOPPED!");
@@ -1893,7 +1918,9 @@ static int deli_shoot(Game *g, int player, float x, float y, float r, int power)
             if (D.turret_hp[i] <= 0) {
                 D.turret_dead[i] = 8.0f;
                 dmg += 20;
-                sound_play(SFX_BLOCK);
+                sound_play_at(SFX_BLOCK, tx);
+                game_add_score(g, player, 350, tx, ty - 20, NULL);
+                game_add_overdrive(g, 10.0f);
                 game_popup(g, tx, ty - 24, 0xFFA838FF, "TURRET DOWN!");
                 game_particles(g, tx, ty, 24, 0xFF9830FF, 280, 6, 180);
             }
@@ -2055,6 +2082,7 @@ const BossDef BOSS_DELI = {
     .draw_boss = deli_draw_boss,
     .draw_front = deli_draw_front,
     .shoot = deli_shoot,
+    .interact = deli_interact,
     .demo_target = deli_demo_target,
     .draw_proj = deli_draw_proj,
 };
